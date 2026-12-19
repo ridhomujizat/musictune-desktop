@@ -14,13 +14,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// A warm paper-and-charcoal design: a rounded light card with a dark
-// sidebar, a white main column, a soft "Now Playing" panel on the right,
-// and a dark floating player pill with a waveform at the bottom.
+// A warm paper-and-charcoal design: a dark sidebar that tucks under a
+// rounded white content card, a soft "Now Playing" panel on the right,
+// and a dark floating player pill with a waveform over the content.
 
 var (
 	colCard      = s.Hex("#fefefd")
-	colBackdrop  = s.Hex("#b7a5a0")
 	colSide      = s.Hex("#5b5554")
 	colSideText  = s.Hex("#e6e0da")
 	colSideHead  = s.Hex("#fbf8f4")
@@ -84,26 +83,24 @@ var (
 
 // view makes the window's interface. It runs once, as the window opens.
 func (a *app) view() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colBackdrop),
-		ui.GradientFill(ui.LinearGradient{From: s.Hex("#cbbab3"), To: s.Hex("#ad9b97"), Angle: 180}),
-	).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colCard)).Children(func() {
 		// The white content card sits on top of the right edge of the dark
-		// sidebar card, so the sidebar seems to tuck under it.
-		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Margin(12, 12, 84, 12)).Children(func() {
+		// sidebar, so the sidebar seems to tuck under it.
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			a.sidebar()
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(colCard),
-				s.Radius(22), s.Overflow(s.Clip), s.MarginLeft(-46), s.ZIndex(1)).Children(func() {
+				s.Radius(22, 0, 0, 22), s.Overflow(s.Clip), s.MarginLeft(-46), s.ZIndex(1)).Children(func() {
 				a.topBar()
 				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Gap(4), s.Align(s.Stretch)).Children(func() {
 					a.pages()
 					a.nowPlayingPanel()
 				})
+				// The player pill floats over the content.
+				ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(14), s.Justify(s.Center),
+					s.PaddingX(24), s.ZIndex(2)).Children(func() {
+					a.playerBar()
+				})
 			})
-		})
-		// The player pill floats over the warm backdrop below the cards.
-		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(12), s.Justify(s.Center),
-			s.PaddingX(100)).Children(func() {
-			a.playerBar()
 		})
 	})
 }
@@ -113,7 +110,7 @@ func (a *app) view() {
 func (a *app) sidebar() {
 	bar := ui.Current().TitleBar()
 	ui.Column().Style(s.Width(240), s.Height(s.Fill), s.MinHeight(0), s.Background(colSide),
-		s.Radius(20), s.Overflow(s.Clip),
+		s.Overflow(s.Clip),
 		s.PaddingLeft(18), s.PaddingRight(60), s.PaddingBottom(14),
 		s.PaddingTop(func() float32 { return bar.Get().Bottom + 4 }),
 		s.Gap(2)).Children(func() {
@@ -273,7 +270,7 @@ func (a *app) homePage() {
 			ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 				ui.Loading(func() { a.loadingView("Memuat beranda…") }, func() {
 					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-						ui.Column().Style(s.Padding(4, 20, 24, 20), s.Gap(18)).Children(func() {
+						ui.Column().Style(s.Padding(4, 20, 104, 20), s.Gap(18)).Children(func() {
 							a.heroBanner(home)
 							ui.For(func() []Shelf { return visibleShelves(home.Get().Shelves, a.homeTab.Get()) },
 								func(sh Shelf) string { return sh.UID }, func(sh Shelf) {
@@ -470,7 +467,7 @@ func (a *app) searchPage() {
 				ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 					ui.Loading(func() { a.loadingView("Mencari…") }, func() {
 						ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-							ui.Column().Style(s.Padding(0, 14, 24, 14), s.Gap(2)).Children(func() {
+							ui.Column().Style(s.Padding(0, 14, 104, 14), s.Gap(2)).Children(func() {
 								ui.For(func() []RowItem { return results.Get() }, func(r RowItem) string { return r.UID }, func(r RowItem) {
 									a.resultRow(r)
 								})
@@ -538,7 +535,7 @@ func (a *app) browsePage(r route) {
 			ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 				ui.Loading(func() { a.loadingView("Memuat…") }, func() {
 					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-						ui.Column().Style(s.Padding(4, 20, 24, 20), s.Gap(16)).Children(func() {
+						ui.Column().Style(s.Padding(4, 20, 104, 20), s.Gap(16)).Children(func() {
 							ui.Row().Style(s.Gap(18), s.Align(s.Center)).Children(func() {
 								a.coverOf(func() string { return page.Get().Thumbnail }, 146, 146, 14)
 								ui.Column().Style(s.Gap(6), s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -598,7 +595,7 @@ func (a *app) favoritesPage() {
 				}).Style(darkBtn)
 			})
 			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Padding(0, 14, 24, 14), s.Gap(2)).Children(func() {
+				ui.Column().Style(s.Padding(0, 14, 104, 14), s.Gap(2)).Children(func() {
 					ui.For(a.favorites, func(sc Song) string { return sc.VideoID }, func(sc Song) {
 						a.songRow(sc)
 					})
@@ -624,7 +621,7 @@ func (a *app) recentPage() {
 				}).Style(darkBtn)
 			})
 			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Padding(0, 14, 24, 14), s.Gap(2)).Children(func() {
+				ui.Column().Style(s.Padding(0, 14, 104, 14), s.Gap(2)).Children(func() {
 					ui.For(a.recent, func(sc Song) string { return sc.VideoID }, func(sc Song) {
 						a.songRow(sc)
 					})
@@ -639,7 +636,7 @@ func (a *app) recentPage() {
 func (a *app) settingsPage() {
 	ui.Column().Style(pageRoot).Children(func() {
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Padding(6, 20, 24, 20), s.Gap(16), s.MaxWidth(660)).Children(func() {
+			ui.Column().Style(s.Padding(6, 20, 104, 20), s.Gap(16), s.MaxWidth(660)).Children(func() {
 				ui.Column().Style(s.Gap(10)).Children(func() {
 					ui.Text("Akun YouTube Music").Style(sectionTitle)
 					ui.Show(func() bool { return a.loggedIn.Get() }, func() {
@@ -862,7 +859,7 @@ func (a *app) emptyView(msg string) {
 
 func (a *app) nowPlayingPanel() {
 	ui.Column().Style(s.Width(268), s.Height(s.Fill), s.MinHeight(0), s.Radius(18), s.Background(colPanel),
-		s.Margin(0, 16, 16, 6), s.PaddingTop(12), s.PaddingLeft(12), s.PaddingRight(12), s.PaddingBottom(12), s.Gap(10)).Children(func() {
+		s.Margin(0, 16, 16, 6), s.PaddingTop(12), s.PaddingLeft(12), s.PaddingRight(12), s.PaddingBottom(88), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(func() string {
 				if a.panelTab.Get() == 1 {
