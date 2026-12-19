@@ -1,0 +1,30 @@
+package main
+
+import (
+	"github.com/egoist/mygo/ui"
+)
+
+// Line icons for the app's controls, in the Lucide style: 24x24, drawn in
+// the text color, so ui.Icon tints them with the surrounding text.
+func svgIcon(body string) *ui.SVG {
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
+}
+
+var (
+	iconSearch      = svgIcon(`<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>`)
+	iconSettings    = svgIcon(`<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>`)
+	iconHistory     = svgIcon(`<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>`)
+	iconHeart       = svgIcon(`<path d="M19.5 12.6 12 20l-7.5-7.4A5.2 5.2 0 0 1 12 6a5.2 5.2 0 0 1 7.5 6.6Z"/>`)
+	iconHeartFilled = svgIcon(`<path fill="currentColor" stroke="none" d="M19.5 12.6 12 20l-7.5-7.4A5.2 5.2 0 0 1 12 6a5.2 5.2 0 0 1 7.5 6.6Z"/>`)
+	iconPlay        = svgIcon(`<path fill="currentColor" stroke="none" d="M8 5.5v13a.6.6 0 0 0 .95.5l9.9-6.5a.6.6 0 0 0 0-1L8.95 5a.6.6 0 0 0-.95.5Z"/>`)
+	iconPause       = svgIcon(`<rect fill="currentColor" stroke="none" x="6.5" y="5" width="4" height="14" rx="1.2"/><rect fill="currentColor" stroke="none" x="13.5" y="5" width="4" height="14" rx="1.2"/>`)
+	iconPrev        = svgIcon(`<path fill="currentColor" stroke="none" d="M19 5.6v12.8a.6.6 0 0 1-.93.5l-9.4-6.4a.6.6 0 0 1 0-1l9.4-6.4a.6.6 0 0 1 .93.5Z"/><rect fill="currentColor" stroke="none" x="4.4" y="5" width="2.2" height="14" rx="1"/>`)
+	iconNext        = svgIcon(`<path fill="currentColor" stroke="none" d="M5 5.6v12.8a.6.6 0 0 0 .93.5l9.4-6.4a.6.6 0 0 0 0-1L5.93 5.1a.6.6 0 0 0-.93.5Z"/><rect fill="currentColor" stroke="none" x="17.4" y="5" width="2.2" height="14" rx="1"/>`)
+	iconShuffle     = svgIcon(`<path d="M2.5 17.5h1.6c1.4 0 2.7-.7 3.5-1.8l5.8-8.4c.8-1.1 2.1-1.8 3.5-1.8h4.6"/><path d="m18.5 2.5 3.5 3-3.5 3"/><path d="M2.5 6.5h1.9c1.5 0 2.9.8 3.7 2.2"/><path d="M21.5 17.5h-4.6c-1.4 0-2.7-.7-3.5-1.8l-.5-.7"/><path d="m18.5 14.5 3.5 3-3.5 3"/>`)
+	iconRepeat      = svgIcon(`<path d="m17 2.5 3.5 3.5-3.5 3.5"/><path d="M3.5 11.5V11a4 4 0 0 1 4-4h13"/><path d="m7 21.5-3.5-3.5L7 14.5"/><path d="M20.5 12.5v.5a4 4 0 0 1-4 4h-13"/>`)
+	iconRepeatOne   = svgIcon(`<path d="m17 2.5 3.5 3.5-3.5 3.5"/><path d="M3.5 11.5V11a4 4 0 0 1 4-4h13"/><path d="m7 21.5-3.5-3.5L7 14.5"/><path d="M20.5 12.5v.5a4 4 0 0 1-4 4h-13"/><path d="M11.5 10.5h1v4"/>`)
+	iconPlus        = svgIcon(`<path d="M12 5v14"/><path d="M5 12h14"/>`)
+	iconClose       = svgIcon(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`)
+	iconBack        = svgIcon(`<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>`)
+	iconMusic       = svgIcon(`<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>`)
+)
