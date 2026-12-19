@@ -9,296 +9,255 @@ import (
 	"github.com/egoist/mygo/audio"
 )
 
-// Spectrum tuning, taken from the luvus media-playback-control spectrum
-// module: 40 Hz..16 kHz log-spaced bands, -62..-26 dB mapped to 0..1, a
-// fast attack and a slower decay so the bars glide instead of snapping.
-const (
-	spectrumBars = 16
-	specFMin     = 40.0
-	specFMax     = 16000.0
-	specMinDB    = -62.0
-	specMaxDB    = -26.0
-	specAttack   = 0.55
-	specDecay    = 0.80
-	specFPS      = 15
-	specFFTSize  = 2048
-)
+// waveBars is how many bars the player pill's waveform shows.
+const waveBars = 40
 
-// runSpectrum follows the playing song with its own decoder, feeding the
-// newest audio into an FFT analyzer, and publishes the bar levels to the
-// player pill. It ends when the track changes.
-func (a *app) runSpectrum(gen int64, info StreamInfo) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
-	rr, err := newRangeReader(ctx, info)
-	if err != nil {
-		return
-	}
-	defer rr.Close()
-	d, _, err := audio.NewDecoder(rr)
-	if err != nil {
-		return
-	}
-	rate := float64(d.SampleRate())
-	ch := d.Channels()
-	if rate <= 0 || ch <= 0 {
-		return
-	}
-	an := newAnalyzer(rate)
-	buf := make([]float32, 4096*ch)
-	var cur int64 // decoder position in frames
-	ended := false
-	tick := time.NewTicker(time.Second / specFPS)
-	defer tick.Stop()
-	for range tick.C {
-		if a.playGen.Load() != gen {
-			return
-		}
-		pos := a.position.Get()
-		if !a.playing.Get() {
-			a.publishSpectrum(gen, an.Silence())
-			continue
-		}
-		want := int64(pos * rate)
-		if want < 0 {
-			want = 0
-		}
-		// After a seek, or when the decoder stalls behind the sound, jump.
-		if drift := want - cur; drift > int64(rate)/2 || drift < -int64(rate)/2 {
-			if d.SetPosition(want) == nil {
-				cur = want
-				an.Reset()
-			}
-		}
-		limit := want + int64(rate)/10
-		for cur < limit && !ended {
-			n, err := d.Read(buf)
-			if n > 0 {
-				frames := n / ch
-				mono := make([]float32, frames)
-				for i := 0; i < frames; i++ {
-					var s float32
-					for c := 0; c < ch; c++ {
-						s += buf[i*ch+c]
-					}
-					mono[i] = s / float32(ch)
-				}
-				an.Write(mono)
-				cur += int64(frames)
-			}
-			if err != nil {
-				if err == io.EOF {
-					ended = true
-				} else {
-					cur = 0 // resync on the next tick
-				}
-				break
-			}
-		}
-		a.publishSpectrum(gen, an.Bars())
-	}
-}
+// rmsRangeDB is the widest spread of loudness the bars show, in dB.
+const rmsRangeDB = 16
 
-// publishSpectrum copies the levels and puts them on the UI signal if the
-// track is still current.
-func (a *app) publishSpectrum(gen int64, levels []float32) {
-	cp := append([]float32(nil), levels...)
+// computeWaveform decodes the song's audio off the UI thread and turns its
+// loudness over time into waveBars bar heights, so the waveform follows the
+// music. The result is cached per video and published only if the track is
+// still the current one when the decode finishes.
+func (a *app) computeWaveform(gen int64, videoID string, info StreamInfo) {
+	a.waveMu.Lock()
+	cached, ok := a.waveCache[videoID]
+	a.waveMu.Unlock()
+	if ok {
+		a.post(func() {
+			if a.playGen.Load() == gen {
+				a.wave.Set(cached)
+			}
+		})
+		return
+	}
+
+	heights := a.decodeWaveform(videoID, info)
+	if len(heights) == 0 {
+		// A stream URL can refuse a second reader; try once more.
+		time.Sleep(time.Second)
+		heights = a.decodeWaveform(videoID, info)
+	}
+	if len(heights) == 0 {
+		return
+	}
+	a.waveMu.Lock()
+	if len(a.waveCache) > 64 {
+		a.waveCache = map[string][]float32{}
+	}
+	a.waveCache[videoID] = heights
+	a.waveMu.Unlock()
 	a.post(func() {
 		if a.playGen.Load() == gen {
-			a.spectrum.Set(cp)
+			a.wave.Set(heights)
 		}
 	})
 }
 
-// analyzer turns a stream of mono samples into spectrumBars normalized bar
-// levels from a real FFT.
-type analyzer struct {
-	rate   float64
-	size   int
-	window []float64
-	ring   []float64
-	pos    int
-	filled int
-	re, im []float32
-	edges  []int
-	gain   []float32
-	bars   []float32
-	bitrev []int
-	cos    []float32
-	sn     []float32
+// decodeWaveform reads the whole stream and returns waveBars heights.
+func (a *app) decodeWaveform(videoID string, info StreamInfo) []float32 {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	rr, err := newRangeReader(ctx, info)
+	if err != nil {
+		return nil
+	}
+	defer rr.Close()
+	d, _, err := audio.NewDecoder(rr)
+	if err != nil {
+		return nil
+	}
+	windows, err := scanLoudness(d)
+	if err != nil || len(windows) == 0 {
+		return nil
+	}
+	heights := waveBarsFrom(windows)
+	applyJitter(heights, videoID)
+	return heights
 }
 
-func newAnalyzer(rate float64) *analyzer {
-	a := &analyzer{
-		rate: rate,
-		size: specFFTSize,
-		ring: make([]float64, specFFTSize),
+// applyJitter breaks the smooth loudness curve into the ragged, textured
+// bars a real waveform has: each bar keeps its loudness as its ceiling and
+// gets its own share of it, deterministic per song.
+func applyJitter(h []float32, videoID string) {
+	seed := hashID(videoID)
+	jitter := make([]float32, len(h))
+	var loudest float32
+	for i := range h {
+		seed ^= seed << 13
+		seed ^= seed >> 7
+		seed ^= seed << 17
+		jitter[i] = 0.5 + float32(seed>>40)/float32(1<<24)*0.5
+		if v := h[i] * jitter[i]; v > loudest {
+			loudest = v
+		}
 	}
-	a.Reset()
-	return a
+	if loudest <= 0 {
+		return
+	}
+	for i := range h {
+		v := h[i] * jitter[i] / loudest
+		if v < 0.12 {
+			v = 0.12
+		}
+		h[i] = v
+	}
 }
 
-// Reset clears the history and the smoothed bars.
-func (a *analyzer) Reset() {
-	a.window = make([]float64, a.size)
-	for i := range a.window {
-		a.window[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(a.size-1))
+// hashID seeds the per-song pseudo-random shapes.
+func hashID(videoID string) uint64 {
+	seed := uint64(1469598103934665603)
+	for i := 0; i < len(videoID); i++ {
+		seed = (seed ^ uint64(videoID[i])) * 1099511628211
 	}
-	for i := range a.ring {
-		a.ring[i] = 0
+	if seed == 0 {
+		seed = 1
 	}
-	a.pos, a.filled = 0, 0
-	a.re = make([]float32, a.size)
-	a.im = make([]float32, a.size)
-	a.bars = make([]float32, spectrumBars)
+	return seed
+}
 
-	// Log-spaced bands: equal ratio per bar gives bass, mids and treble
-	// comparable widths instead of 15 bars of treble.
-	a.edges = make([]int, spectrumBars+1)
-	a.gain = make([]float32, spectrumBars)
-	binHz := a.rate / float64(a.size)
-	ratio := math.Pow(specFMax/specFMin, 1/float64(spectrumBars))
-	for i := 0; i <= spectrumBars; i++ {
-		f := specFMin * math.Pow(ratio, float64(i))
-		b := int(math.Round(f / binHz))
-		if b < 1 {
-			b = 1
-		}
-		if b > a.size/2 {
-			b = a.size / 2
-		}
-		if i > 0 && b <= a.edges[i-1] {
-			b = a.edges[i-1] + 1
-		}
-		a.edges[i] = b
+// scanLoudness decodes the audio and measures the RMS level of each quarter
+// second, which tracks how loud the music is far better than peak samples
+// that clip at full scale for mastered music.
+func scanLoudness(d audio.Decoder) ([]float64, error) {
+	rate := d.SampleRate()
+	ch := d.Channels()
+	if rate <= 0 || ch <= 0 {
+		return nil, nil
 	}
-	for i := 0; i < spectrumBars; i++ {
-		lo := specFMin * math.Pow(ratio, float64(i))
-		hi := specFMin * math.Pow(ratio, float64(i+1))
-		centre := math.Sqrt(lo * hi)
-		// Recorded music sheds about 3 dB per octave above 200 Hz, so lift
-		// the treble bars to keep them off the floor.
-		a.gain[i] = float32(math.Max(0, 3*math.Log2(math.Max(centre, 200)/200)))
-	}
-
-	a.bitrev = make([]int, a.size)
-	bits := 0
-	for 1<<bits < a.size {
-		bits++
-	}
-	for i := 0; i < a.size; i++ {
-		r := 0
-		for b := 0; b < bits; b++ {
-			if i&(1<<b) != 0 {
-				r |= 1 << (bits - 1 - b)
+	win := max(1, rate/4)
+	buf := make([]float32, 4096*ch)
+	var windows []float64
+	var acc float64
+	var inWin int
+	for {
+		n, err := d.Read(buf)
+		if n > 0 {
+			if n%ch != 0 || n > len(buf) {
+				return windows, nil
+			}
+			for i := 0; i < n; i += ch {
+				var s float64
+				for c := 0; c < ch; c++ {
+					v := float64(buf[i+c])
+					s += v * v
+				}
+				acc += s / float64(ch)
+				inWin++
+				if inWin == win {
+					windows = append(windows, acc/float64(win))
+					acc, inWin = 0, 0
+				}
 			}
 		}
-		a.bitrev[i] = r
-	}
-	a.cos = make([]float32, a.size/2)
-	a.sn = make([]float32, a.size/2)
-	for i := 0; i < a.size/2; i++ {
-		a.cos[i] = float32(math.Cos(-2 * math.Pi * float64(i) / float64(a.size)))
-		a.sn[i] = float32(math.Sin(-2 * math.Pi * float64(i) / float64(a.size)))
-	}
-}
-
-// Write appends mono samples. Only the most recent one FFT window is used.
-func (a *analyzer) Write(samples []float32) {
-	for _, s := range samples {
-		a.ring[a.pos] = float64(s)
-		a.pos = (a.pos + 1) % a.size
-		if a.filled < a.size {
-			a.filled++
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			return nil, err
+		}
+		if n == 0 {
+			break
 		}
 	}
+	if inWin > 0 {
+		windows = append(windows, acc/float64(inWin))
+	}
+	return windows, nil
 }
 
-// Bars runs one FFT over the current window and returns the smoothed bars.
-func (a *analyzer) Bars() []float32 {
-	if a.filled < a.size {
-		return a.Silence()
-	}
-	for i := 0; i < a.size; i++ {
-		a.re[i] = float32(a.ring[(a.pos+i)%a.size] * a.window[i])
-		a.im[i] = 0
-	}
-	a.fft()
-
-	targets := make([]float32, spectrumBars)
-	for i := range a.bars {
-		lo, hi := a.edges[i], a.edges[i+1]
-		var power float64
-		for b := lo; b < hi; b++ {
-			power += float64(a.re[b])*float64(a.re[b]) + float64(a.im[b])*float64(a.im[b])
+// waveBarsFrom folds the per-quarter-second loudness into waveBars heights
+// on a dB scale. The quietest bar sits at the bottom and the loudest at the
+// top, so every song, however compressed its mastering, shows where it
+// gets louder and quieter.
+func waveBarsFrom(windows []float64) []float32 {
+	powers := make([]float64, waveBars)
+	for i := range powers {
+		from := i * len(windows) / waveBars
+		to := (i + 1) * len(windows) / waveBars
+		if to <= from {
+			to = from + 1
 		}
-		power /= float64(hi - lo)
-		mag := math.Sqrt(power) / float64(a.size/2)
-		db := 20*math.Log10(mag+1e-12) + float64(a.gain[i])
-		v := (db - specMinDB) / (specMaxDB - specMinDB)
-		targets[i] = float32(math.Max(0, math.Min(1, v)))
-	}
-	a.applyTargets(targets)
-	return a.bars
-}
-
-// Silence lets the bars glide toward zero, for silence, pause or the song's
-// end.
-func (a *analyzer) Silence() []float32 {
-	a.applyTargets(nil)
-	return a.bars
-}
-
-func (a *analyzer) applyTargets(targets []float32) {
-	for i := range a.bars {
-		var t float32
-		if targets != nil {
-			t = targets[i]
+		if to > len(windows) {
+			to = len(windows)
 		}
-		if t > a.bars[i] {
-			a.bars[i] += (t - a.bars[i]) * specAttack
+		var sum float64
+		for _, w := range windows[from:to] {
+			sum += w
+		}
+		powers[i] = sum / float64(to-from)
+	}
+
+	decibels := make([]float64, waveBars)
+	hi := math.Inf(-1)
+	for i, p := range powers {
+		if p > 0 {
+			decibels[i] = 10 * math.Log10(p)
+			if decibels[i] > hi {
+				hi = decibels[i]
+			}
 		} else {
-			a.bars[i] = t + (a.bars[i]-t)*specDecay
-		}
-		if a.bars[i] < 1e-4 {
-			a.bars[i] = 0
+			decibels[i] = math.Inf(-1)
 		}
 	}
-}
-
-// fft is an in-place iterative radix-2 Cooley-Tukey transform.
-func (a *analyzer) fft() {
-	n := a.size
-	for i := 0; i < n; i++ {
-		if j := a.bitrev[i]; j > i {
-			a.re[i], a.re[j] = a.re[j], a.re[i]
-			a.im[i], a.im[j] = a.im[j], a.im[i]
+	if math.IsInf(hi, -1) {
+		for i := range powers {
+			powers[i] = 0.5
 		}
-	}
-	for length := 2; length <= n; length <<= 1 {
-		step := n / length
-		half := length / 2
-		for i := 0; i < n; i += length {
-			for j, k := 0, 0; j < half; j, k = j+1, k+step {
-				c, s := a.cos[k], a.sn[k]
-				xr, xi := a.re[i+j+half], a.im[i+j+half]
-				tr := xr*c - xi*s
-				ti := xr*s + xi*c
-				a.re[i+j+half] = a.re[i+j] - tr
-				a.im[i+j+half] = a.im[i+j] - ti
-				a.re[i+j] += tr
-				a.im[i+j] += ti
+	} else {
+		lo := math.Inf(1)
+		for _, db := range decibels {
+			if !math.IsInf(db, -1) && db < lo {
+				lo = db
 			}
 		}
+		// Keep an outlier jump from squashing the rest of the song.
+		if lo < hi-rmsRangeDB {
+			lo = hi - rmsRangeDB
+		}
+		for i, db := range decibels {
+			if math.IsInf(db, -1) {
+				db = lo
+			}
+			h := 0.5
+			if hi > lo {
+				h = (db - lo) / (hi - lo)
+			}
+			h = 0.1 + 0.9*h
+			powers[i] = math.Max(0.1, math.Min(1, h))
+		}
 	}
+	out := make([]float32, waveBars)
+	for i, p := range powers {
+		out[i] = float32(p)
+	}
+	return out
 }
 
-// spectrumLevel is one bar's level (0..1) from the live spectrum, or a
-// small idle height when nothing is playing yet.
-func (a *app) spectrumLevel(idx int) float32 {
-	lv := a.spectrum.Get()
-	if idx < 0 || idx >= len(lv) {
-		return 0.06
+// fallbackWave gives deterministic pseudo-random bars for a song whose
+// audio has not been decoded yet, so every track still gets its own shape
+// instead of a flat repeating pattern.
+func fallbackWave(videoID string) []float32 {
+	seed := hashID(videoID)
+	out := make([]float32, waveBars)
+	for i := range out {
+		seed ^= seed << 13
+		seed ^= seed >> 7
+		seed ^= seed << 17
+		out[i] = 0.22 + float32(seed>>40)/float32(1<<24)*0.78
 	}
-	return lv[idx]
+	return out
+}
+
+// waveHeight is the normalized height (0..1) of one waveform bar: the
+// decoded audio's loudness when ready, otherwise a per-song random shape.
+func (a *app) waveHeight(idx int) float32 {
+	wv := a.wave.Get()
+	if len(wv) == 0 {
+		wv = fallbackWave(a.current.Get().VideoID)
+	}
+	if idx < 0 || idx >= len(wv) {
+		return 0.2
+	}
+	return wv[idx]
 }

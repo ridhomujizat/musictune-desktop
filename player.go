@@ -140,7 +140,7 @@ func (a *app) stopPlayback() {
 	a.position.Set(0)
 	a.seekFrac.Set(0)
 	a.duration.Set(0)
-	a.spectrum.Set(nil)
+	a.wave.Set(nil)
 }
 
 func (a *app) stopPlayer() {
@@ -172,7 +172,7 @@ func (a *app) startCurrent() {
 	a.playing.Set(false)
 	a.buffering.Set(true)
 	a.errMsg.Set("")
-	a.spectrum.Set(nil)
+	a.wave.Set(nil)
 	a.position.Set(0)
 	a.seekFrac.Set(0)
 	a.duration.Set(float64(song.Duration))
@@ -188,8 +188,8 @@ func (a *app) startCurrent() {
 			a.playFailed(gen, err)
 			return
 		}
-		// Feed the pill's live spectrum from the audio.
-		go a.runSpectrum(gen, info)
+		// Draw the real waveform from the audio while it loads.
+		go a.computeWaveform(gen, song.VideoID, info)
 		rr, err := newRangeReader(ctx, info)
 		if err != nil {
 			a.playFailed(gen, err)

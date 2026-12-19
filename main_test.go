@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"math"
 	"runtime"
 	"strings"
 	"testing"
@@ -245,58 +244,55 @@ func TestBrowserCookieHeader(t *testing.T) {
 	}
 }
 
-func TestSpectrumAnalyzer(t *testing.T) {
-	an := newAnalyzer(44100)
-	tone := func(freq float64) []float32 {
-		out := make([]float32, 4096)
-		for i := range out {
-			out[i] = float32(0.5 * math.Sin(2*math.Pi*freq*float64(i)/44100))
-		}
-		return out
-	}
-	// Warm the analyzer up with a 1 kHz tone: the band covering 1 kHz
-	// should stand well above the quiet ones.
-	for i := 0; i < 4; i++ {
-		an.Write(tone(1000))
-		an.Bars()
-	}
-	bars := an.Bars()
-	if len(bars) != spectrumBars {
-		t.Fatalf("len = %d, want %d", len(bars), spectrumBars)
-	}
-	peak := 0
-	for i, v := range bars {
-		if v > bars[peak] {
-			peak = i
+func TestWaveBarsFrom(t *testing.T) {
+	// A quiet verse, a loud chorus and silence at the end.
+	windows := make([]float64, 400)
+	for i := range windows {
+		switch {
+		case i >= 350:
+			windows[i] = 0
+		case i >= 200:
+			windows[i] = 0.25
+		default:
+			windows[i] = 0.02
 		}
 	}
-	if peak < 7 || peak > 10 {
-		t.Errorf("1 kHz peaked at band %d (%v), want around band 8-9", peak, bars)
+	got := waveBarsFrom(windows)
+	if len(got) != waveBars {
+		t.Fatalf("len = %d, want %d", len(got), waveBars)
 	}
-	if bars[peak] < 0.5 {
-		t.Errorf("1 kHz peak level = %v, want at least 0.5", bars[peak])
+	for i, h := range got {
+		if h < 0.099 || h > 1 {
+			t.Errorf("bar %d height = %v, want 0.1..1", i, h)
+		}
 	}
-	quiet := bars[0]
-	if quiet > bars[peak]-0.15 {
-		t.Errorf("low band %v should be below the 1 kHz band %v", quiet, bars[peak])
+	if got[waveBars/2] < 0.95 {
+		t.Errorf("chorus bar = %v, want loudest height 1", got[waveBars/2])
 	}
-
-	// Silence decays the bars rather than snapping them.
-	before := bars[peak]
-	silent := an.Silence()
-	if silent[peak] >= before {
-		t.Errorf("silence did not decay: %v -> %v", before, silent[peak])
+	if got[2] >= got[waveBars/2] {
+		t.Errorf("quiet verse bar %v should be below chorus bar %v", got[2], got[waveBars/2])
 	}
-	for i := 0; i < 40; i++ {
-		silent = an.Silence()
-	}
-	if silent[peak] > 0.01 {
-		t.Errorf("bars should settle to zero, got %v", silent[peak])
+	if got[waveBars-1] > 0.11 {
+		t.Errorf("silent ending bar = %v, want at the floor", got[waveBars-1])
 	}
 
-	// Reset forgets the history so a seek starts from a clean window.
-	an.Reset()
-	if got := an.Bars(); got[peak] != 0 {
-		t.Errorf("after reset bars = %v, want zero", got)
+	a, b := fallbackWave("abcDEF"), fallbackWave("abcDEF")
+	if len(a) != waveBars {
+		t.Fatalf("fallback len = %d", len(a))
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			t.Fatalf("fallback not deterministic at %d", i)
+		}
+	}
+	other := fallbackWave("other")
+	same := 0
+	for i := range a {
+		if a[i] == other[i] {
+			same++
+		}
+	}
+	if same > waveBars/2 {
+		t.Errorf("fallback shapes for different songs are too alike (%d/%d equal)", same, waveBars)
 	}
 }

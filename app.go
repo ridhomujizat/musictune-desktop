@@ -81,8 +81,10 @@ type app struct {
 	searchDraft *ui.Signal[string]
 	searchQuery *ui.Signal[string]
 
-	// Live spectrum bar levels of the playing song.
-	spectrum *ui.Signal[[]float32]
+	// Waveform bars of the playing song, decoded off the UI thread.
+	wave      *ui.Signal[[]float32]
+	waveMu    sync.Mutex
+	waveCache map[string][]float32
 
 	// Playback engine, guarded by mu.
 	mu      sync.Mutex
@@ -170,7 +172,8 @@ func newApp(svc musicService, st *stateStore) *app {
 		searchDraft: ui.NewSignal(""),
 		searchQuery: ui.NewSignal(""),
 
-		spectrum: ui.NewSignalFunc([]float32(nil), slices.Equal),
+		wave:      ui.NewSignalFunc([]float32(nil), slices.Equal),
+		waveCache: map[string][]float32{},
 
 		contexts: map[string][]Song{},
 	}
