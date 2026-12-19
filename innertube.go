@@ -438,7 +438,7 @@ func (it *InnerTube) Account(ctx context.Context) (AccountInfo, error) {
 		name := strings.TrimSpace(textOf(header["accountName"]))
 		email := strings.TrimSpace(textOf(header["email"]))
 		if name != "" || email != "" {
-			return AccountInfo{Name: name, Email: email}, nil
+			return AccountInfo{Name: name, Email: email, Thumbnail: thumbFrom(header)}, nil
 		}
 	}
 	return AccountInfo{}, fmt.Errorf("cookie tidak valid atau belum login ke YouTube Music")

@@ -19,29 +19,30 @@ import (
 // and a dark floating player pill with a waveform at the bottom.
 
 var (
-	colCard      = s.Hex("#fbfaf8")
-	colSide      = s.Hex("#403c39")
-	colSideText  = s.Hex("#d9d2ca")
-	colSideHead  = s.Hex("#f5f1ec")
-	colSideMute  = s.Hex("#a9a199")
-	colSidePill  = s.Hex("#6c655f")
-	colSideHover = s.Hex("#544e49")
+	colCard      = s.Hex("#fefefd")
+	colBackdrop  = s.Hex("#b7a5a0")
+	colSide      = s.Hex("#5b5554")
+	colSideText  = s.Hex("#e6e0da")
+	colSideHead  = s.Hex("#fbf8f4")
+	colSideMute  = s.Hex("#b8aeaa")
+	colSidePill  = s.Hex("#3d3938")
+	colSideHover = s.Hex("#6a6462")
 	colInk       = s.Hex("#1b1815")
 	colInkMute   = s.Hex("#8b837a")
-	colPanel     = s.Hex("#efebe6")
-	colPanelRow  = s.Hex("#f6f3ef")
-	colPanelHov  = s.Hex("#e6e1db")
+	colPanel     = s.Hex("#eeeeee")
+	colPanelRow  = s.Hex("#f6f5f4")
+	colPanelHov  = s.Hex("#e4e2e0")
 	colAccent    = s.Hex("#ecd24a")
 	colAccentInk = s.Hex("#231d08")
-	colBar       = s.Hex("#383431")
+	colBar       = s.Hex("#57514f")
 	colBarText   = s.Hex("#f3efea")
-	colBarMute   = s.Hex("#a49c94")
-	colBarHover  = s.Hex("#4b4641")
-	colBarIdle   = s.Hex("#6a645e")
+	colBarMute   = s.Hex("#bdb4ae")
+	colBarHover  = s.Hex("#6b6563")
+	colBarIdle   = s.Hex("#7c7572")
 	colHoverRow  = s.Hex("#f2efea")
 	colDanger    = s.Hex("#b3402c")
-	heroFrom     = s.Hex("#6f3a1f")
-	heroTo       = s.Hex("#b17445")
+	heroFrom     = s.Hex("#8a3d10")
+	heroTo       = s.Hex("#b96c35")
 	heroInk      = s.Hex("#fff8f1")
 	heroSoft     = s.Hex("#f0d9c6")
 	heroKick     = s.Hex("#f3d5bd")
@@ -54,7 +55,8 @@ var (
 
 	topTextBtn = s.Of(s.PaddingX(10), s.PaddingY(6), s.Radius(8), s.Background(s.Transparent),
 		s.BorderWidth(0), s.TextColor(colInkMute), s.FontSize(12), s.Hover(s.Background(colHoverRow)))
-	topIconBtn = s.Of(s.Width(30), s.Height(30), s.Padding(0), s.Radius(15), s.Background(s.Transparent),
+	topTextActive = s.Of(s.TextColor(colInk), s.FontWeight(s.Semibold))
+	topIconBtn    = s.Of(s.Width(30), s.Height(30), s.Padding(0), s.Radius(15), s.Background(s.Transparent),
 		s.BorderWidth(0), s.TextColor(colInkMute), s.FontSize(13), s.Hover(s.Background(colHoverRow)))
 	seeAllBtn = s.Of(s.PaddingX(8), s.PaddingY(4), s.Radius(8), s.Background(s.Transparent),
 		s.BorderWidth(0), s.TextColor(colInkMute), s.FontSize(11), s.Hover(s.Background(colHoverRow)))
@@ -82,17 +84,25 @@ var (
 
 // view makes the window's interface. It runs once, as the window opens.
 func (a *app) view() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colCard)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colBackdrop),
+		ui.GradientFill(ui.LinearGradient{From: s.Hex("#cbbab3"), To: s.Hex("#ad9b97"), Angle: 180}),
+	).Children(func() {
+		// The white content card sits on top of the right edge of the dark
+		// sidebar card, so the sidebar seems to tuck under it.
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Margin(12, 12, 84, 12)).Children(func() {
 			a.sidebar()
-			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(colCard)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(colCard),
+				s.Radius(22), s.Overflow(s.Clip), s.MarginLeft(-46), s.ZIndex(1)).Children(func() {
 				a.topBar()
-				a.pages()
+				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Gap(4), s.Align(s.Stretch)).Children(func() {
+					a.pages()
+					a.nowPlayingPanel()
+				})
 			})
-			a.nowPlayingPanel()
 		})
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(8, 26, 12, 26),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Hex("#ece7e1"))).Children(func() {
+		// The player pill floats over the warm backdrop below the cards.
+		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(12), s.Justify(s.Center),
+			s.PaddingX(100)).Children(func() {
 			a.playerBar()
 		})
 	})
@@ -102,8 +112,9 @@ func (a *app) view() {
 
 func (a *app) sidebar() {
 	bar := ui.Current().TitleBar()
-	ui.Column().Style(s.Width(186), s.Height(s.Fill), s.MinHeight(0), s.Background(colSide),
-		s.PaddingLeft(16), s.PaddingRight(14), s.PaddingBottom(12),
+	ui.Column().Style(s.Width(240), s.Height(s.Fill), s.MinHeight(0), s.Background(colSide),
+		s.Radius(20), s.Overflow(s.Clip),
+		s.PaddingLeft(18), s.PaddingRight(60), s.PaddingBottom(14),
 		s.PaddingTop(func() float32 { return bar.Get().Bottom + 4 }),
 		s.Gap(2)).Children(func() {
 		// The strip under the traffic lights drags the window.
@@ -142,28 +153,43 @@ func (a *app) navItem(label string, r route) {
 // ---- Top bar ----
 
 func (a *app) topBar() {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 20, 6, 20), s.Gap(4), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 22, 6, 22), s.Gap(2), s.Align(s.Center),
+		s.Background(colCard), s.ZIndex(1)).Children(func() {
 		ui.Row().Style(s.Grow(1), s.Height(28), s.Align(s.Center), s.MinWidth(0)).DragWindow().Children(func() {
 			ui.Text(func() string { return a.breadcrumb() }).Style(s.FontSize(12), s.TextColor(colInkMute), s.SingleLine(true))
 		})
+		ui.Button("🔍︎").OnClick(func() { a.navigate(route{Page: "search"}) }).Style(topIconBtn).Label("Buka pencarian")
 		ui.Button("New Releases").OnClick(func() {
 			a.homeTab.Set(1)
 			if a.route.Peek().Page != "home" {
 				a.navigate(route{Page: "home"})
 			}
-		}).Style(topTextBtn)
+		}).Style(topTextBtn, s.When(func() bool { return a.route.Get().Page == "home" && a.homeTab.Get() == 1 }, topTextActive))
 		ui.Button("New Feed").OnClick(func() {
 			a.homeTab.Set(0)
 			if a.route.Peek().Page != "home" {
 				a.navigate(route{Page: "home"})
 			}
-		}).Style(topTextBtn)
+		}).Style(topTextBtn, s.When(func() bool { return a.route.Get().Page == "home" && a.homeTab.Get() == 0 }, topTextActive))
 		ui.Button("Shuffle Play").OnClick(a.shufflePlay).Style(topTextBtn)
-		ui.Button("🔍").OnClick(func() { a.navigate(route{Page: "search"}) }).Style(topIconBtn).Label("Buka pencarian")
+		ui.Row().Style(s.Width(6))
 		ui.Button("⚙").OnClick(func() { a.navigate(route{Page: "settings"}) }).Style(topIconBtn).Label("Buka pengaturan")
-		ui.Row().Style(s.Width(28), s.Height(28), s.Radius(14), s.Background(colSide), s.Align(s.Center),
-			s.Justify(s.Center), s.Cursor(s.CursorPointer)).OnClick(func() { a.navigate(route{Page: "settings"}) }).Children(func() {
-			ui.Text(func() string { return initialOf(a.accountName.Get()) }).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colSideHead))
+		ui.Button("♪").OnClick(func() { a.navigate(route{Page: "recent"}) }).Style(topIconBtn).Label("Baru diputar")
+		a.headerAvatar()
+	})
+}
+
+// headerAvatar shows the signed-in account's Google profile picture, or
+// the initial of its name when there is none.
+func (a *app) headerAvatar() {
+	ui.Row().Style(s.Width(28), s.Height(28), s.Radius(14), s.Background(colSide), s.Align(s.Center),
+		s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Overflow(s.Clip)).
+		OnClick(func() { a.navigate(route{Page: "settings"}) }).Children(func() {
+		ui.Show(func() bool { return a.accountAvatar.Get() != "" }, func() {
+			a.coverOf(func() string { return a.accountAvatar.Get() }, 28, 28, 14)
+		}, func() {
+			ui.Text(func() string { return initialOf(a.accountName.Get()) }).
+				Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colSideHead))
 		})
 	})
 }
@@ -216,7 +242,7 @@ func initialOf(name string) string {
 // ---- Pages ----
 
 func (a *app) pages() {
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 		ui.DynamicOn(func() route { return a.route.Get() }, func(r route) {
 			switch r.Page {
 			case "home":
@@ -247,7 +273,7 @@ func (a *app) homePage() {
 			ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 				ui.Loading(func() { a.loadingView("Memuat beranda…") }, func() {
 					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-						ui.Column().Style(s.Padding(4, 20, 20, 20), s.Gap(18)).Children(func() {
+						ui.Column().Style(s.Padding(4, 20, 24, 20), s.Gap(18)).Children(func() {
 							a.heroBanner(home)
 							ui.For(func() []Shelf { return visibleShelves(home.Get().Shelves, a.homeTab.Get()) },
 								func(sh Shelf) string { return sh.UID }, func(sh Shelf) {
@@ -444,7 +470,7 @@ func (a *app) searchPage() {
 				ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 					ui.Loading(func() { a.loadingView("Mencari…") }, func() {
 						ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-							ui.Column().Style(s.Padding(0, 14, 16, 14), s.Gap(2)).Children(func() {
+							ui.Column().Style(s.Padding(0, 14, 24, 14), s.Gap(2)).Children(func() {
 								ui.For(func() []RowItem { return results.Get() }, func(r RowItem) string { return r.UID }, func(r RowItem) {
 									a.resultRow(r)
 								})
@@ -512,7 +538,7 @@ func (a *app) browsePage(r route) {
 			ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 				ui.Loading(func() { a.loadingView("Memuat…") }, func() {
 					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-						ui.Column().Style(s.Padding(4, 20, 20, 20), s.Gap(16)).Children(func() {
+						ui.Column().Style(s.Padding(4, 20, 24, 20), s.Gap(16)).Children(func() {
 							ui.Row().Style(s.Gap(18), s.Align(s.Center)).Children(func() {
 								a.coverOf(func() string { return page.Get().Thumbnail }, 146, 146, 14)
 								ui.Column().Style(s.Gap(6), s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -572,7 +598,7 @@ func (a *app) favoritesPage() {
 				}).Style(darkBtn)
 			})
 			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Padding(0, 14, 16, 14), s.Gap(2)).Children(func() {
+				ui.Column().Style(s.Padding(0, 14, 24, 14), s.Gap(2)).Children(func() {
 					ui.For(a.favorites, func(sc Song) string { return sc.VideoID }, func(sc Song) {
 						a.songRow(sc)
 					})
@@ -598,7 +624,7 @@ func (a *app) recentPage() {
 				}).Style(darkBtn)
 			})
 			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Padding(0, 14, 16, 14), s.Gap(2)).Children(func() {
+				ui.Column().Style(s.Padding(0, 14, 24, 14), s.Gap(2)).Children(func() {
 					ui.For(a.recent, func(sc Song) string { return sc.VideoID }, func(sc Song) {
 						a.songRow(sc)
 					})
@@ -835,23 +861,22 @@ func (a *app) emptyView(msg string) {
 // ---- Right panel: Now Playing / queue / lyrics ----
 
 func (a *app) nowPlayingPanel() {
-	ui.Column().Style(s.Width(282), s.Height(s.Fill), s.MinHeight(0), s.Padding(12, 2, 14, 12)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Radius(18), s.Background(colPanel), s.Padding(12), s.Gap(10)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text(func() string {
-					if a.panelTab.Get() == 1 {
-						return "Lirik"
-					}
-					return "Now Playing"
-				}).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colInk), s.Grow(1))
-			})
-			ui.Segmented(a.panelTab, "Antrean", "Lirik").FillEqually().Style(s.Width(s.Fill))
-			ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-				ui.Show(func() bool { return a.panelTab.Get() == 0 }, func() {
-					a.nowPlayingTab()
-				}, func() {
-					a.lyricsTab()
-				})
+	ui.Column().Style(s.Width(268), s.Height(s.Fill), s.MinHeight(0), s.Radius(18), s.Background(colPanel),
+		s.Margin(0, 16, 16, 6), s.PaddingTop(12), s.PaddingLeft(12), s.PaddingRight(12), s.PaddingBottom(12), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(func() string {
+				if a.panelTab.Get() == 1 {
+					return "Lirik"
+				}
+				return "Now Playing"
+			}).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colInk), s.Grow(1))
+		})
+		ui.Segmented(a.panelTab, "Antrean", "Lirik").FillEqually().Style(s.Width(s.Fill))
+		ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Show(func() bool { return a.panelTab.Get() == 0 }, func() {
+				a.nowPlayingTab()
+			}, func() {
+				a.lyricsTab()
 			})
 		})
 	})
@@ -859,7 +884,7 @@ func (a *app) nowPlayingPanel() {
 
 func (a *app) nowPlayingTab() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Gap(10)).Children(func() {
-		a.coverOf(func() string { return a.current.Get().Thumbnail }, 234, 234, 14)
+		a.coverOf(func() string { return a.current.Get().Thumbnail }, 234, 234, 14).Style(s.AlignSelf(s.Center))
 		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 				ui.Text(func() string {
@@ -1058,13 +1083,13 @@ func (a *app) playerBar() {
 		}).Style(s.FontSize(11), s.TextColor(colBarMute), s.Width(84), s.TextAlign(s.Center))
 
 		ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
-			ui.Button("🔀").OnClick(a.toggleShuffle).Style(barIconBtn, s.When(func() bool { return a.shuffle.Get() },
+			ui.Button("⇄").OnClick(a.toggleShuffle).Style(barIconBtn, s.When(func() bool { return a.shuffle.Get() },
 				s.Of(s.Background(colBarHover), s.TextColor(colAccent)))).Label("Acak")
 			ui.Button(func() string {
 				if a.repeat.Get() == "one" {
-					return "🔂"
+					return "↻1"
 				}
-				return "🔁"
+				return "↻"
 			}).OnClick(a.cycleRepeat).Style(barIconBtn, s.When(func() bool { return a.repeat.Get() != "off" && a.repeat.Get() != "" },
 				s.Of(s.Background(colBarHover), s.TextColor(colAccent)))).Label("Ulangi")
 			ui.Button("Lirik").OnClick(func() { a.openPanel(1) }).Style(barTextBtn, s.When(func() bool { return a.panelTab.Get() == 1 },

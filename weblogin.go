@@ -168,6 +168,7 @@ func (a *app) finishWebLogin(s *loginSession, cookie string, info AccountInfo) {
 	a.loggedIn.Set(true)
 	a.accountName.Set(info.Name)
 	a.accountEmail.Set(info.Email)
+	a.accountAvatar.Set(info.Thumbnail)
 	a.loginErr.Set("")
 	a.loginBusy.Set(false)
 	a.persist()

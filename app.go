@@ -67,13 +67,14 @@ type app struct {
 	panelTab   *ui.Signal[int]
 	errMsg     *ui.Signal[string]
 
-	loggedIn     *ui.Signal[bool]
-	accountName  *ui.Signal[string]
-	accountEmail *ui.Signal[string]
-	cookie       *ui.Signal[string]
-	cookieDraft  *ui.Signal[string]
-	loginBusy    *ui.Signal[bool]
-	loginErr     *ui.Signal[string]
+	loggedIn      *ui.Signal[bool]
+	accountName   *ui.Signal[string]
+	accountEmail  *ui.Signal[string]
+	accountAvatar *ui.Signal[string]
+	cookie        *ui.Signal[string]
+	cookieDraft   *ui.Signal[string]
+	loginBusy     *ui.Signal[bool]
+	loginErr      *ui.Signal[string]
 
 	homeTab *ui.Signal[int]
 
@@ -148,13 +149,14 @@ func newApp(svc musicService, st *stateStore) *app {
 		panelTab:   ui.NewSignal(0),
 		errMsg:     ui.NewSignal(""),
 
-		loggedIn:     ui.NewSignal(signedIn),
-		accountName:  ui.NewSignal(saved.AccountName),
-		accountEmail: ui.NewSignal(saved.AccountEmail),
-		cookie:       ui.NewSignal(saved.Cookie),
-		cookieDraft:  ui.NewSignal(""),
-		loginBusy:    ui.NewSignal(false),
-		loginErr:     ui.NewSignal(""),
+		loggedIn:      ui.NewSignal(signedIn),
+		accountName:   ui.NewSignal(saved.AccountName),
+		accountEmail:  ui.NewSignal(saved.AccountEmail),
+		accountAvatar: ui.NewSignal(saved.AccountAvatar),
+		cookie:        ui.NewSignal(saved.Cookie),
+		cookieDraft:   ui.NewSignal(""),
+		loginBusy:     ui.NewSignal(false),
+		loginErr:      ui.NewSignal(""),
 
 		browserWaiting: ui.NewSignal(false),
 		browserName:    ui.NewSignal(""),
@@ -191,14 +193,15 @@ func (a *app) post(fn func()) {
 // persist saves the app's settings to disk.
 func (a *app) persist() {
 	a.store.Save(settings{
-		Cookie:       a.cookie.Peek(),
-		Volume:       a.volume.Peek(),
-		Favorites:    a.favorites.Peek(),
-		Recent:       a.recent.Peek(),
-		Shuffle:      a.shuffle.Peek(),
-		Repeat:       a.repeat.Peek(),
-		AccountName:  a.accountName.Peek(),
-		AccountEmail: a.accountEmail.Peek(),
+		Cookie:        a.cookie.Peek(),
+		Volume:        a.volume.Peek(),
+		Favorites:     a.favorites.Peek(),
+		Recent:        a.recent.Peek(),
+		Shuffle:       a.shuffle.Peek(),
+		Repeat:        a.repeat.Peek(),
+		AccountName:   a.accountName.Peek(),
+		AccountEmail:  a.accountEmail.Peek(),
+		AccountAvatar: a.accountAvatar.Peek(),
 	})
 }
 
@@ -482,6 +485,7 @@ func (a *app) login() {
 			a.loggedIn.Set(true)
 			a.accountName.Set(info.Name)
 			a.accountEmail.Set(info.Email)
+			a.accountAvatar.Set(info.Thumbnail)
 			a.cookieDraft.Set("")
 			a.persist()
 		})
@@ -496,6 +500,7 @@ func (a *app) logout() {
 	a.loggedIn.Set(false)
 	a.accountName.Set("")
 	a.accountEmail.Set("")
+	a.accountAvatar.Set("")
 	a.loginErr.Set("")
 	a.cancelBrowserLogin()
 	a.persist()
@@ -507,4 +512,34 @@ func (a *app) logout() {
 	if r := a.route.Peek(); r.Page == "browse" && strings.HasPrefix(r.ID, "VLLM") {
 		a.route.Set(route{Page: "home"})
 	}
+}
+
+// refreshAccount updates the signed-in account's name, email and Google
+// profile picture from the account menu, so logins saved before the
+// picture existed get it too.
+func (a *app) refreshAccount() {
+	client := a.it
+	if client == nil || !client.HasAuth() {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		info, err := client.Account(ctx)
+		if err != nil {
+			return
+		}
+		a.post(func() {
+			if info.Name != "" {
+				a.accountName.Set(info.Name)
+			}
+			if info.Email != "" {
+				a.accountEmail.Set(info.Email)
+			}
+			if info.Thumbnail != "" {
+				a.accountAvatar.Set(info.Thumbnail)
+			}
+			a.persist()
+		})
+	}()
 }

@@ -82,10 +82,11 @@ type StreamInfo struct {
 	UserAgent string
 }
 
-// AccountInfo is who is signed in.
+// AccountInfo is who is signed in, with their profile picture when known.
 type AccountInfo struct {
-	Name  string
-	Email string
+	Name      string
+	Email     string
+	Thumbnail string
 }
 
 func songThumb(videoID string) string {
