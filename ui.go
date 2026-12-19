@@ -1122,18 +1122,17 @@ func (a *app) waveform() {
 		for i := 0; i < bars; i++ {
 			idx := i
 			frac := float32(idx) / float32(bars-1)
-			amp := float32(8 + (idx * 7 % 11) + (idx*idx%4)*3)
 			ui.Box().Style(s.Width(3.2), s.Radius(2),
 				s.Height(func() float32 {
+					h := a.waveHeight(idx)
 					if a.current.Get().VideoID == "" {
-						return 5 + amp*0.28
+						return 4 + h*10
 					}
-					pos := a.position.Get()
-					osc := float32(0.72 + 0.28*math.Abs(math.Sin(pos*1.5+float64(idx)*0.47)))
-					if !a.playing.Get() {
-						osc = 0.55
+					if a.playing.Get() {
+						pos := a.position.Get()
+						h *= float32(0.86 + 0.14*math.Abs(math.Sin(pos*2.2+float64(idx)*0.6)))
 					}
-					return 4 + amp*osc*0.75
+					return 4 + h*26
 				}),
 				s.Background(func() s.Color {
 					d := a.duration.Get()

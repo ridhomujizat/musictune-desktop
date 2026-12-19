@@ -243,3 +243,56 @@ func TestBrowserCookieHeader(t *testing.T) {
 		t.Errorf("header should be a complete login: %q", header)
 	}
 }
+
+func TestWaveBarsFrom(t *testing.T) {
+	// A quiet verse, a loud chorus and silence at the end.
+	windows := make([]float64, 400)
+	for i := range windows {
+		switch {
+		case i >= 350:
+			windows[i] = 0
+		case i >= 200:
+			windows[i] = 0.25
+		default:
+			windows[i] = 0.02
+		}
+	}
+	got := waveBarsFrom(windows)
+	if len(got) != waveBars {
+		t.Fatalf("len = %d, want %d", len(got), waveBars)
+	}
+	for i, h := range got {
+		if h < 0.099 || h > 1 {
+			t.Errorf("bar %d height = %v, want 0.1..1", i, h)
+		}
+	}
+	if got[waveBars/2] < 0.95 {
+		t.Errorf("chorus bar = %v, want loudest height 1", got[waveBars/2])
+	}
+	if got[2] >= got[waveBars/2] {
+		t.Errorf("quiet verse bar %v should be below chorus bar %v", got[2], got[waveBars/2])
+	}
+	if got[waveBars-1] > 0.11 {
+		t.Errorf("silent ending bar = %v, want at the floor", got[waveBars-1])
+	}
+
+	a, b := fallbackWave("abcDEF"), fallbackWave("abcDEF")
+	if len(a) != waveBars {
+		t.Fatalf("fallback len = %d", len(a))
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			t.Fatalf("fallback not deterministic at %d", i)
+		}
+	}
+	other := fallbackWave("other")
+	same := 0
+	for i := range a {
+		if a[i] == other[i] {
+			same++
+		}
+	}
+	if same > waveBars/2 {
+		t.Errorf("fallback shapes for different songs are too alike (%d/%d equal)", same, waveBars)
+	}
+}
