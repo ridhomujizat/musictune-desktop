@@ -14,18 +14,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// A warm paper-and-charcoal design: a dark sidebar that tucks under a
-// rounded white content card, a soft "Now Playing" panel on the right,
-// and a dark floating player pill with a waveform over the content.
+// A warm paper design: a white content column with a soft "Now Playing"
+// panel on the right and a dark floating player pill with a waveform over
+// the content.
 
 var (
 	colCard      = s.Hex("#fefefd")
-	colSide      = s.Hex("#5b5554")
-	colSideText  = s.Hex("#e6e0da")
-	colSideHead  = s.Hex("#fbf8f4")
-	colSideMute  = s.Hex("#b8aeaa")
-	colSidePill  = s.Hex("#3d3938")
-	colSideHover = s.Hex("#6a6462")
 	colInk       = s.Hex("#1b1815")
 	colInkMute   = s.Hex("#8b837a")
 	colPanel     = s.Hex("#eeeeee")
@@ -84,73 +78,23 @@ var (
 // view makes the window's interface. It runs once, as the window opens.
 func (a *app) view() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colCard)).Children(func() {
-		// The white content card sits on top of the right edge of the dark
-		// sidebar, so the sidebar seems to tuck under it.
-		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-			a.sidebar()
-			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(colCard),
-				s.Radius(22, 0, 0, 22), s.Overflow(s.Clip), s.MarginLeft(-46), s.ZIndex(1)).Children(func() {
-				a.topBar()
-				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Gap(4), s.Align(s.Stretch)).Children(func() {
-					a.pages()
-					a.nowPlayingPanel()
-				})
-				// The player pill floats over the content.
-				ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(14), s.Justify(s.Center),
-					s.PaddingX(24), s.ZIndex(2)).Children(func() {
-					a.playerBar()
-				})
-			})
+		a.topBar()
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Gap(4), s.Align(s.Stretch)).Children(func() {
+			a.pages()
+			a.nowPlayingPanel()
 		})
-	})
-}
-
-// ---- Sidebar ----
-
-func (a *app) sidebar() {
-	bar := ui.Current().TitleBar()
-	ui.Column().Style(s.Width(240), s.Height(s.Fill), s.MinHeight(0), s.Background(colSide),
-		s.Overflow(s.Clip),
-		s.PaddingLeft(18), s.PaddingRight(60), s.PaddingBottom(14),
-		s.PaddingTop(func() float32 { return bar.Get().Bottom + 4 }),
-		s.Gap(2)).Children(func() {
-		// The strip under the traffic lights drags the window.
-		ui.Row().Style(s.Width(s.Fill), s.Height(10)).DragWindow()
-		ui.Row().Style(s.Width(s.Fill), s.PaddingX(10), s.PaddingY(6)).DragWindow().Children(func() {
-			ui.Text("Musictune").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(colSideHead))
+		// The player pill floats over the content.
+		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(14), s.Justify(s.Center),
+			s.PaddingX(24), s.ZIndex(2)).Children(func() {
+			a.playerBar()
 		})
-		a.sideHeading("Library")
-		a.navItem("Browse", route{Page: "home"})
-		a.navItem("Cari", route{Page: "search"})
-		a.sideHeading("My music")
-		a.navItem("Recently Played", route{Page: "recent"})
-		a.navItem("Favorite Songs", route{Page: "favorites"})
-		ui.Show(func() bool { return a.loggedIn.Get() }, func() {
-			a.navItem("Liked on YouTube", route{Page: "browse", ID: "VLLM"})
-		})
-		ui.Spacer()
-		a.navItem("My Account", route{Page: "settings"})
-	})
-}
-
-func (a *app) sideHeading(label string) {
-	ui.Text(label).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colSideMute),
-		s.PaddingX(10), s.PaddingTop(8), s.PaddingBottom(4))
-}
-
-func (a *app) navItem(label string, r route) {
-	ui.Row().Style(s.Width(s.Fill), s.PaddingX(12), s.PaddingY(8), s.Radius(9), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(colSideHover)),
-		s.When(func() bool { return a.route.Get() == r }, s.Background(colSidePill)),
-	).OnClick(func() { a.navigate(r) }).Children(func() {
-		ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colSideText), s.SingleLine(true))
 	})
 }
 
 // ---- Top bar ----
 
 func (a *app) topBar() {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 22, 6, 22), s.Gap(2), s.Align(s.Center),
+	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 22, 6, 84), s.Gap(2), s.Align(s.Center),
 		s.Background(colCard), s.ZIndex(1)).Children(func() {
 		ui.Row().Style(s.Grow(1), s.Height(28), s.Align(s.Center), s.MinWidth(0)).DragWindow().Children(func() {
 			ui.Text(func() string { return a.breadcrumb() }).Style(s.FontSize(12), s.TextColor(colInkMute), s.SingleLine(true))
@@ -172,6 +116,7 @@ func (a *app) topBar() {
 		ui.Row().Style(s.Width(6))
 		ui.Button("⚙").OnClick(func() { a.navigate(route{Page: "settings"}) }).Style(topIconBtn).Label("Buka pengaturan")
 		ui.Button("♪").OnClick(func() { a.navigate(route{Page: "recent"}) }).Style(topIconBtn).Label("Baru diputar")
+		ui.Button("♥").OnClick(func() { a.navigate(route{Page: "favorites"}) }).Style(topIconBtn).Label("Lagu disukai")
 		a.headerAvatar()
 	})
 }
@@ -179,14 +124,14 @@ func (a *app) topBar() {
 // headerAvatar shows the signed-in account's Google profile picture, or
 // the initial of its name when there is none.
 func (a *app) headerAvatar() {
-	ui.Row().Style(s.Width(28), s.Height(28), s.Radius(14), s.Background(colSide), s.Align(s.Center),
+	ui.Row().Style(s.Width(28), s.Height(28), s.Radius(14), s.Background(colPanel), s.Align(s.Center),
 		s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Overflow(s.Clip)).
 		OnClick(func() { a.navigate(route{Page: "settings"}) }).Children(func() {
 		ui.Show(func() bool { return a.accountAvatar.Get() != "" }, func() {
 			a.coverOf(func() string { return a.accountAvatar.Get() }, 28, 28, 14)
 		}, func() {
 			ui.Text(func() string { return initialOf(a.accountName.Get()) }).
-				Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colSideHead))
+				Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colInk))
 		})
 	})
 }

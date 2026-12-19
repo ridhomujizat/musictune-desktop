@@ -74,7 +74,7 @@ func TestHomeView(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 820)
 	settle(tt)
 
-	if !tt.HasText("Musictune") || !tt.HasText("New Feed") {
+	if !tt.HasText("New Releases") || !tt.HasText("New Feed") {
 		t.Errorf("top bar missing, texts %q", tt.Texts())
 	}
 	if !tt.HasText("Fake Shelf") {
@@ -100,8 +100,8 @@ func TestSearchPageShowsResults(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 820)
 	settle(tt)
 
-	if err := tt.Click("Cari"); err != nil {
-		t.Fatalf("click Cari: %v", err)
+	if err := tt.Click("Buka pencarian"); err != nil {
+		t.Fatalf("click search: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("Ketik judul lagu, album, atau artis, lalu tekan Enter.") {
@@ -130,8 +130,8 @@ func TestFavoritesAndQueuePanels(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 820)
 	settle(tt)
 
-	if err := tt.Click("Favorite Songs"); err != nil {
-		t.Fatalf("click Favorite Songs: %v", err)
+	if err := tt.Click("Lagu disukai"); err != nil {
+		t.Fatalf("click favorites: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("Liked Song") {
@@ -165,8 +165,8 @@ func TestSettingsPage(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 820)
 	settle(tt)
 
-	if err := tt.Click("My Account"); err != nil {
-		t.Fatalf("click My Account: %v", err)
+	if err := tt.Click("Buka pengaturan"); err != nil {
+		t.Fatalf("click settings: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("Akun YouTube Music") {
