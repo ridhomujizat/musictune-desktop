@@ -19,7 +19,7 @@ import (
 // and a dark floating player pill with a waveform at the bottom.
 
 var (
-	colBackdrop  = s.Hex("#b7aea5")
+	colBackdrop  = s.Hex("#c7bbb0")
 	colCard      = s.Hex("#fbfaf8")
 	colSide      = s.Hex("#403c39")
 	colSideText  = s.Hex("#d9d2ca")
@@ -83,7 +83,10 @@ var (
 
 // view makes the window's interface. It runs once, as the window opens.
 func (a *app) view() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colBackdrop), s.Padding(14, 14, 0, 14)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colBackdrop),
+		ui.GradientFill(ui.LinearGradient{From: s.Hex("#d3c8bd"), To: s.Hex("#bcb0a4"), Angle: 180}),
+		s.Padding(14, 14, 0, 14),
+	).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Radius(22), s.Overflow(s.Clip), s.Background(colCard)).Children(func() {
 			a.sidebar()
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(colCard)).Children(func() {
@@ -101,8 +104,16 @@ func (a *app) view() {
 // ---- Sidebar ----
 
 func (a *app) sidebar() {
-	ui.Column().Style(s.Width(186), s.Height(s.Fill), s.MinHeight(0), s.Background(colSide), s.Padding(14, 12, 14, 12), s.Gap(2)).Children(func() {
-		ui.Text("Musictune").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(colSideHead), s.PaddingX(10), s.PaddingY(10))
+	bar := ui.Current().TitleBar()
+	ui.Column().Style(s.Width(186), s.Height(s.Fill), s.MinHeight(0), s.Background(colSide),
+		s.PaddingLeft(14), s.PaddingRight(14), s.PaddingBottom(12),
+		s.PaddingTop(func() float32 { return bar.Get().Bottom + 4 }),
+		s.Gap(2)).Children(func() {
+		// The strip under the traffic lights drags the window.
+		ui.Row().Style(s.Width(s.Fill), s.Height(10)).DragWindow()
+		ui.Row().Style(s.Width(s.Fill), s.PaddingX(10), s.PaddingY(6)).DragWindow().Children(func() {
+			ui.Text("Musictune").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(colSideHead))
+		})
 		a.sideHeading("Library")
 		a.navItem("Browse", route{Page: "home"})
 		a.navItem("Cari", route{Page: "search"})
@@ -119,7 +130,7 @@ func (a *app) sidebar() {
 
 func (a *app) sideHeading(label string) {
 	ui.Text(label).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colSideMute),
-		s.PaddingX(10), s.PaddingTop(10), s.PaddingBottom(4))
+		s.PaddingX(10), s.PaddingTop(8), s.PaddingBottom(4))
 }
 
 func (a *app) navItem(label string, r route) {
@@ -135,8 +146,9 @@ func (a *app) navItem(label string, r route) {
 
 func (a *app) topBar() {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 20, 6, 20), s.Gap(4), s.Align(s.Center)).Children(func() {
-		ui.Text(func() string { return a.breadcrumb() }).Style(s.FontSize(12), s.TextColor(colInkMute),
-			s.Grow(1), s.SingleLine(true))
+		ui.Row().Style(s.Grow(1), s.Height(28), s.Align(s.Center), s.MinWidth(0)).DragWindow().Children(func() {
+			ui.Text(func() string { return a.breadcrumb() }).Style(s.FontSize(12), s.TextColor(colInkMute), s.SingleLine(true))
+		})
 		ui.Button("New Releases").OnClick(func() {
 			a.homeTab.Set(1)
 			if a.route.Peek().Page != "home" {

@@ -17,10 +17,14 @@ func main() {
 			Title:     "Musictune Desktop",
 			Width:     1280,
 			Height:    820,
-			MinWidth:  960,
-			MinHeight: 600,
+			MinWidth:  1060,
+			MinHeight: 620,
 			// Opens where the user left it last time.
 			StateKey: "main",
+			// The view draws the title bar itself, so the traffic lights sit
+			// inside the dark sidebar like the design.
+			TitleBarStyle:        mygo.TitleBarHiddenInset,
+			TrafficLightPosition: &mygo.Point{X: 30, Y: 27},
 			// The window shows the interface MyGo draws, not a web page.
 			Content: ui.View(a.view),
 		})
