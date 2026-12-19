@@ -18,7 +18,10 @@ import (
 // musicService is the music backend the app talks to: InnerTube in the
 // app, a fake in tests.
 type musicService interface {
-	Home(ctx context.Context) (HomePage, error)
+	Home(ctx context.Context, params string) (HomePage, error)
+	Explore(ctx context.Context) (ExplorePage, error)
+	MoodsGenres(ctx context.Context) ([]NavGroup, error)
+	Library(ctx context.Context, kind string) ([]RowItem, error)
 	Search(ctx context.Context, query string) ([]RowItem, error)
 	Browse(ctx context.Context, id, params string) (BrowsePage, error)
 	Stream(ctx context.Context, videoID string) (StreamInfo, error)
@@ -30,7 +33,7 @@ type musicService interface {
 // route is the page shown in the main area. It is comparable, so it keys
 // ui.DynamicOn.
 type route struct {
-	Page   string // home, search, browse, favorites, settings
+	Page   string // home, search, browse, explore, moods, library, stats, favorites, recent, settings
 	ID     string
 	Params string
 }
@@ -77,10 +80,15 @@ type app struct {
 	loginBusy      *ui.Signal[bool]
 	loginErr       *ui.Signal[string]
 
-	homeTab *ui.Signal[int]
+	homeTab  *ui.Signal[int]
+	homeChip *ui.Signal[Chip]
+	stats    *ui.Signal[[]PlayStat]
 
-	searchDraft *ui.Signal[string]
-	searchQuery *ui.Signal[string]
+	searchDraft   *ui.Signal[string]
+	searchQuery   *ui.Signal[string]
+	searchFilter  *ui.Signal[string]
+	searchDiscTab *ui.Signal[int]
+	libraryTab    *ui.Signal[int]
 
 	// Waveform bars of the playing song, decoded off the UI thread.
 	wave      *ui.Signal[[]float32]
@@ -169,10 +177,15 @@ func newApp(svc musicService, st *stateStore) *app {
 		browserName:    ui.NewSignal(""),
 		browserPhase:   ui.NewSignal(""),
 
-		homeTab: ui.NewSignal(0),
+		homeTab:  ui.NewSignal(0),
+		homeChip: ui.NewSignal(Chip{}),
+		stats:    ui.NewSignalFunc(saved.Stats, slices.Equal),
 
-		searchDraft: ui.NewSignal(""),
-		searchQuery: ui.NewSignal(""),
+		searchDraft:   ui.NewSignal(""),
+		searchQuery:   ui.NewSignal(""),
+		searchFilter:  ui.NewSignal(""),
+		searchDiscTab: ui.NewSignal(0),
+		libraryTab:    ui.NewSignal(0),
 
 		wave:      ui.NewSignalFunc([]float32(nil), slices.Equal),
 		waveCache: map[string][]float32{},
@@ -212,6 +225,7 @@ func (a *app) persist() {
 		AccountName:   a.accountName.Peek(),
 		AccountEmail:  a.accountEmail.Peek(),
 		AccountAvatar: a.accountAvatar.Peek(),
+		Stats:         a.stats.Peek(),
 	})
 }
 
@@ -232,6 +246,18 @@ func (a *app) goBack() {
 	last := a.history[len(a.history)-1]
 	a.history = a.history[:len(a.history)-1]
 	a.route.Set(last)
+}
+
+// openNav follows an Explore or Moods & genres shortcut button.
+func (a *app) openNav(nb NavButton) {
+	if nb.BrowseID == "" {
+		return
+	}
+	if nb.BrowseID == "FEmusic_moods_and_genres" && nb.Params == "" {
+		a.navigate(route{Page: "moods"})
+		return
+	}
+	a.navigate(route{Page: "browse", ID: nb.BrowseID, Params: nb.Params})
 }
 
 // openRow does what clicking a card or result row does: play a song, or
@@ -338,12 +364,35 @@ func (a *app) prepareHome(page HomePage) HomePage {
 
 // ---- Data fetching (called off the main thread) ----
 
-func (a *app) fetchHome(ctx context.Context) (HomePage, error) {
-	page, err := a.svc.Home(ctx)
+func (a *app) fetchHome(ctx context.Context, params string) (HomePage, error) {
+	page, err := a.svc.Home(ctx, params)
 	if err != nil {
 		return page, err
 	}
 	return a.prepareHome(page), nil
+}
+
+func (a *app) fetchExplore(ctx context.Context) (ExplorePage, error) {
+	page, err := a.svc.Explore(ctx)
+	if err != nil {
+		return page, err
+	}
+	for i := range page.Shelves {
+		page.Shelves[i] = a.prepareShelf(fmt.Sprintf("ex%d", i), page.Shelves[i])
+	}
+	return page, nil
+}
+
+func (a *app) fetchMoodsGenres(ctx context.Context) ([]NavGroup, error) {
+	return a.svc.MoodsGenres(ctx)
+}
+
+func (a *app) fetchLibrary(ctx context.Context, kind string) ([]RowItem, error) {
+	rows, err := a.svc.Library(ctx, kind)
+	if err != nil {
+		return nil, err
+	}
+	return a.prepareRows("lib"+kind, rows), nil
 }
 
 func (a *app) fetchSearch(ctx context.Context, query string) ([]RowItem, error) {
@@ -422,7 +471,34 @@ func (a *app) recordRecent(sc Song) {
 		}
 		return out
 	})
+	a.recordPlay(sc)
 	a.persist()
+}
+
+// recordPlay counts a play for the stats page.
+func (a *app) recordPlay(sc Song) {
+	if sc.VideoID == "" {
+		return
+	}
+	a.stats.Update(func(list []PlayStat) []PlayStat {
+		out := append([]PlayStat(nil), list...)
+		for i := range out {
+			if out[i].VideoID == sc.VideoID {
+				out[i].Count++
+				out[i].Title = sc.Title
+				out[i].Artists = sc.Artists
+				if sc.Duration > 0 {
+					out[i].Seconds = sc.Duration
+				}
+				return out
+			}
+		}
+		out = append(out, PlayStat{VideoID: sc.VideoID, Title: sc.Title, Artists: sc.Artists, Count: 1, Seconds: sc.Duration})
+		if len(out) > 500 {
+			out = out[len(out)-500:]
+		}
+		return out
+	})
 }
 
 // ---- Favorites ----

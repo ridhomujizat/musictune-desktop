@@ -136,15 +136,20 @@ func (a *app) topBar() {
 		}).Style(topTextBtn, s.When(func() bool { return a.route.Get().Page == "home" && a.homeTab.Get() == 0 }, topTextActive))
 		ui.Button("Shuffle Play").OnClick(a.shufflePlay).Style(topTextBtn)
 		ui.Row().Style(s.Width(6))
+		ui.Button("").OnClick(func() { a.navigate(route{Page: "explore"}) }).Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "explore" },
+			s.Background(colPanel))).Label("Explore").Tooltip("Explore").Children(func() {
+			ui.Icon(iconCompass).Style(s.Width(17), s.Height(17))
+		})
+		ui.Button("").OnClick(func() { a.navigate(route{Page: "library"}) }).Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "library" },
+			s.Background(colPanel))).Label("Library").Tooltip("Library").Children(func() {
+			ui.Icon(iconLibrary).Style(s.Width(17), s.Height(17))
+		})
 		ui.Button("").OnClick(func() { a.navigate(route{Page: "settings"}) }).Style(topIconBtn).Label("Buka pengaturan").
 			Tooltip("Pengaturan").Children(func() {
 			ui.Icon(iconSettings).Style(s.Width(17), s.Height(17))
 		})
-		ui.Button("").OnClick(func() { a.navigate(route{Page: "recent"}) }).Style(topIconBtn).Label("Baru diputar").
-			Tooltip("Baru diputar").Children(func() {
-			ui.Icon(iconHistory).Style(s.Width(17), s.Height(17))
-		})
-		ui.Button("").OnClick(func() { a.navigate(route{Page: "favorites"}) }).Style(topIconBtn).Label("Lagu disukai").
+		ui.Button("").OnClick(func() { a.navigate(route{Page: "favorites"}) }).Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "favorites" },
+			s.Background(colPanel))).Label("Lagu disukai").
 			Tooltip("Lagu disukai").Children(func() {
 			ui.Icon(iconHeart).Style(s.Width(17), s.Height(17))
 		})
@@ -183,7 +188,23 @@ func (a *app) breadcrumb() string {
 		return "My music  ›  Recently Played"
 	case "settings":
 		return "My Account"
+	case "explore":
+		return "Jelajahi  ›  Explore"
+	case "moods":
+		return "Jelajahi  ›  Moods & genres"
+	case "library":
+		return "Koleksi  ›  Library"
+	case "stats":
+		return "Koleksi  ›  Statistik"
 	case "browse":
+		switch r.ID {
+		case "FEmusic_charts":
+			return "Jelajahi  ›  Charts"
+		case "FEmusic_new_releases":
+			return "Jelajahi  ›  New Releases"
+		case "FEmusic_moods_and_genres", "FEmusic_moods_and_genres_category":
+			return "Jelajahi  ›  Moods & genres"
+		}
 		return "Library  ›  " + kindLabel(a.browseKind(r.ID))
 	}
 	return "Musictune"
@@ -224,6 +245,14 @@ func (a *app) pages() {
 				a.searchPage()
 			case "browse":
 				a.browsePage(r)
+			case "explore":
+				a.explorePage()
+			case "moods":
+				a.moodsPage()
+			case "library":
+				a.libraryPage()
+			case "stats":
+				a.statsPage()
 			case "favorites":
 				a.favoritesPage()
 			case "recent":
@@ -238,8 +267,9 @@ func (a *app) pages() {
 }
 
 func (a *app) homePage() {
-	home := ui.NewAsync(func() bool { return a.loggedIn.Get() }, func(ctx context.Context, _ bool) (HomePage, error) {
-		return a.fetchHome(ctx)
+	home := ui.NewAsync(func() string { return a.homeHomeKey() }, func(ctx context.Context, key string) (HomePage, error) {
+		_, params, _ := strings.Cut(key, "|")
+		return a.fetchHome(ctx, params)
 	})
 	ui.Column().Style(pageRoot).Children(func() {
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
@@ -255,7 +285,9 @@ func (a *app) homePage() {
 									ui.Button("Login ulang").OnClick(func() { a.navigate(route{Page: "settings"}) }).Style(darkBtn)
 								})
 							})
+							a.homeChipsRow(home)
 							a.heroBanner(home)
+							a.homeSpeedDial()
 							ui.For(func() []Shelf { return visibleShelves(home.Get().Shelves, a.homeTab.Get()) },
 								func(sh Shelf) string { return sh.UID }, func(sh Shelf) {
 									a.shelfView(sh)
@@ -267,6 +299,16 @@ func (a *app) homePage() {
 			})
 		})
 	})
+}
+
+// homeHomeKey keys the home feed's async load on the signed-in state and
+// the selected category chip.
+func (a *app) homeHomeKey() string {
+	in := "out"
+	if a.loggedIn.Get() {
+		in = "in"
+	}
+	return in + "|" + a.homeChip.Get().Params
 }
 
 func visibleShelves(shelves []Shelf, tab int) []Shelf {
@@ -455,20 +497,116 @@ func (a *app) searchPage() {
 			ui.Show(func() bool { return a.searchQuery.Get() != "" }, func() {
 				ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 					ui.Loading(func() { a.loadingView("Mencari…") }, func() {
-						scrollArea().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-							ui.Column().Style(s.Padding(0, 20, 112, 20), s.Gap(4)).Children(func() {
-								ui.For(func() []RowItem { return results.Get() }, func(r RowItem) string { return r.UID }, func(r RowItem) {
-									a.resultRow(r)
+						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+							a.searchFilterRow(results)
+							scrollArea().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+								ui.Column().Style(s.Padding(0, 20, 112, 20), s.Gap(4)).Children(func() {
+									ui.For(func() []RowItem {
+										return filterRows(results.Get(), a.searchFilter.Get())
+									}, func(r RowItem) string { return r.UID }, func(r RowItem) {
+										a.resultRow(r)
+									})
 								})
 							})
 						})
 					})
 				})
 			}, func() {
-				a.emptyView("Ketik judul lagu, album, atau artis, lalu tekan Enter.")
+				a.searchDiscovery()
 			})
 		})
 	})
+}
+
+// searchFilterRow lets the search results be narrowed to one kind.
+func (a *app) searchFilterRow(results *ui.Async[[]RowItem]) {
+	filters := []struct{ key, label string }{
+		{"", "Semua"}, {"song", "Lagu"}, {"album", "Album"}, {"playlist", "Playlist"}, {"artist", "Artis"},
+	}
+	ui.Row().Style(s.Padding(4, 28, 10, 28), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Show(func() bool { return len(results.Get()) > 0 }, func() {
+			for _, f := range filters {
+				f := f
+				ui.Button(f.label).OnClick(func() { a.searchFilter.Set(f.key) }).Style(navPill,
+					s.When(func() bool { return a.searchFilter.Get() == f.key }, navPillActive))
+			}
+		})
+	})
+}
+
+func filterRows(rows []RowItem, filter string) []RowItem {
+	if filter == "" {
+		return rows
+	}
+	var out []RowItem
+	for _, r := range rows {
+		if r.Kind == filter {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// searchDiscovery is what the search page shows before a query: the
+// Explore discovery feed, plus suggestions taken from the songs the user
+// already likes and plays.
+func (a *app) searchDiscovery() {
+	explore := ui.NewAsync(func() bool { return a.loggedIn.Get() }, func(ctx context.Context, _ bool) (ExplorePage, error) {
+		return a.fetchExplore(ctx)
+	})
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Row().Style(s.Padding(10, 28, 10, 28), s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Segmented(a.searchDiscTab, "Explore", "Saran").FillEqually().Style(s.Width(240))
+			ui.Text("Ketik judul lagu, album, atau artis, lalu tekan Enter.").Style(s.FontSize(12), s.TextColor(colInkMute))
+		})
+		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Show(func() bool { return a.searchDiscTab.Get() == 0 }, func() {
+				ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
+					ui.Loading(func() { a.loadingView("Memuat explore…") }, func() {
+						scrollArea().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+							ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(26)).Children(func() {
+								a.exploreDiscovery(explore)
+							})
+						})
+					})
+				})
+			}, func() {
+				suggestions := func() []Song { return a.searchSuggestions() }
+				ui.Show(func() bool { return len(suggestions()) == 0 }, func() {
+					a.emptyView("Belum ada saran. Suka atau putar beberapa lagu dulu.")
+				}, func() {
+					scrollArea().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Padding(6, 20, 112, 20), s.Gap(4)).Children(func() {
+							ui.Text("Mungkin kamu suka").Style(sectionTitle, s.Padding(10, 20, 6, 20))
+							ui.For(suggestions, func(sc Song) string { return sc.UID }, func(sc Song) {
+								a.songRow(sc)
+							})
+						})
+					})
+				})
+			})
+		})
+	})
+}
+
+// searchSuggestions lists songs to try: favorites first, then recent plays.
+func (a *app) searchSuggestions() []Song {
+	seen := map[string]bool{}
+	var out []Song
+	add := func(list []Song) {
+		for _, sc := range list {
+			if sc.VideoID == "" || seen[sc.VideoID] || len(out) >= 10 {
+				continue
+			}
+			seen[sc.VideoID] = true
+			sc.UID = sc.VideoID
+			sc.ContextID = ""
+			out = append(out, sc)
+		}
+	}
+	add(a.favorites.Peek())
+	add(a.recent.Peek())
+	return out
 }
 
 func (a *app) resultRow(r RowItem) {
@@ -532,18 +670,22 @@ func (a *app) browsePage(r route) {
 					scrollArea().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 						ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(24)).Children(func() {
 							ui.Row().Style(s.Gap(18), s.Align(s.Center)).Children(func() {
-								a.coverOf(func() string { return page.Get().Thumbnail }, 146, 146, 14)
+								ui.Show(func() bool { return page.Get().Thumbnail != "" }, func() {
+									a.coverOf(func() string { return page.Get().Thumbnail }, 146, 146, 14)
+								})
 								ui.Column().Style(s.Gap(6), s.Grow(1), s.MinWidth(0)).Children(func() {
 									ui.Text(func() string { return page.Get().Title }).
 										Style(s.FontSize(24), s.FontWeight(s.Bold), s.TextColor(colInk), s.SingleLine(true))
 									ui.Text(func() string { return page.Get().Subtitle }).
 										Style(s.FontSize(12), s.TextColor(colInkMute))
-									ui.Row().Style(s.Gap(8), s.PaddingTop(6)).Children(func() {
-										a.playAllButton(func() {
-											if p := page.Get(); len(p.Songs) > 0 {
-												a.playFromContext(p.Songs[0].ContextID, 0)
-											}
-										}).Disabled(func() bool { return len(page.Get().Songs) == 0 })
+									ui.Show(func() bool { return len(page.Get().Songs) > 0 }, func() {
+										ui.Row().Style(s.Gap(8), s.PaddingTop(6)).Children(func() {
+											a.playAllButton(func() {
+												if p := page.Get(); len(p.Songs) > 0 {
+													a.playFromContext(p.Songs[0].ContextID, 0)
+												}
+											})
+										})
 									})
 								})
 							})

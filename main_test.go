@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"runtime"
 	"strings"
 	"testing"
@@ -12,14 +13,24 @@ import (
 // fakeService is a musicService that answers from memory, so tests never
 // touch the network.
 type fakeService struct {
-	home   HomePage
-	rows   []RowItem
-	browse BrowsePage
-	songs  []Song
-	lyrics Lyrics
+	home    HomePage
+	explore ExplorePage
+	moods   []NavGroup
+	library []RowItem
+	rows    []RowItem
+	browse  BrowsePage
+	songs   []Song
+	lyrics  Lyrics
 }
 
-func (f *fakeService) Home(ctx context.Context) (HomePage, error) { return f.home, nil }
+func (f *fakeService) Home(ctx context.Context, params string) (HomePage, error) {
+	return f.home, nil
+}
+func (f *fakeService) Explore(ctx context.Context) (ExplorePage, error)    { return f.explore, nil }
+func (f *fakeService) MoodsGenres(ctx context.Context) ([]NavGroup, error) { return f.moods, nil }
+func (f *fakeService) Library(ctx context.Context, kind string) ([]RowItem, error) {
+	return f.library, nil
+}
 func (f *fakeService) Search(ctx context.Context, q string) ([]RowItem, error) {
 	if f.rows == nil {
 		return nil, nil
@@ -294,5 +305,219 @@ func TestWaveBarsFrom(t *testing.T) {
 	}
 	if same > waveBars/2 {
 		t.Errorf("fallback shapes for different songs are too alike (%d/%d equal)", same, waveBars)
+	}
+}
+
+func mustMap(t *testing.T, raw string) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		t.Fatalf("bad fixture: %v", err)
+	}
+	return out
+}
+
+func TestParseHomeChipsAndExplore(t *testing.T) {
+	resp := mustMap(t, `{
+		"contents": {"section": {"chips": [
+			{"chipCloudChipRenderer": {"text": {"runs": [{"text": "Chill"}]},
+				"navigationEndpoint": {"browseEndpoint": {"params": "p-chill"}}}},
+			{"chipCloudChipRenderer": {"text": {"runs": [{"text": "Relax"}]},
+				"navigationEndpoint": {"browseEndpoint": {"params": "p-relax"}}}}
+		]}}
+	}`)
+	chips := parseHomeChips(resp)
+	if len(chips) != 2 || chips[0].Title != "Chill" || chips[0].Params != "p-chill" || chips[1].Params != "p-relax" {
+		t.Errorf("chips = %+v", chips)
+	}
+
+	explore := mustMap(t, `{
+		"contents": {"section": {"contents": [
+			{"musicNavigationButtonRenderer": {"buttonText": {"runs": [{"text": "Charts"}]},
+				"clickCommand": {"browseEndpoint": {"browseId": "FEmusic_charts"}}}},
+			{"musicNavigationButtonRenderer": {"buttonText": {"runs": [{"text": "Chill"}]},
+				"clickCommand": {"browseEndpoint": {"browseId": "FEmusic_moods_and_genres_category", "params": "g1"}}}}
+		]}}
+	}`)
+	nbs := parseNavButtons(explore)
+	if len(nbs) != 2 || nbs[0].BrowseID != "FEmusic_charts" || nbs[1].Params != "g1" {
+		t.Errorf("nav buttons = %+v", nbs)
+	}
+
+	groups := parseMoodsGenres(mustMap(t, `{
+		"contents": {"section": {"contents": [
+			{"gridRenderer": {"header": {"gridHeaderRenderer": {"title": {"runs": [{"text": "Moods & moments"}]}}},
+				"items": [{"musicNavigationButtonRenderer": {"buttonText": {"runs": [{"text": "Chill"}]},
+					"clickCommand": {"browseEndpoint": {"browseId": "FEmusic_moods_and_genres_category", "params": "g1"}}}}]}}
+		]}}
+	}`))
+	if len(groups) != 1 || groups[0].Title != "Moods & moments" || len(groups[0].Buttons) != 1 || groups[0].Buttons[0].Title != "Chill" {
+		t.Errorf("groups = %+v", groups)
+	}
+}
+
+func TestParseLibraryRows(t *testing.T) {
+	resp := mustMap(t, `{
+		"contents": {"grid": {"items": [
+			{"musicTwoRowItemRenderer": {
+				"title": {"runs": [{"text": "My Playlist"}]},
+				"subtitle": {"runs": [{"text": "Playlist"}]},
+				"navigationEndpoint": {"browseEndpoint": {"browseId": "VL123", "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_PLAYLIST"}}}},
+				"thumbnailRenderer": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "http://x/1.jpg", "width": 300}]}}}
+			}}
+		]}}
+	}`)
+	rows := parseLibraryRows(resp)
+	if len(rows) != 1 || rows[0].Title != "My Playlist" || rows[0].Kind != "playlist" || rows[0].BrowseID != "VL123" {
+		t.Errorf("rows = %+v", rows)
+	}
+}
+
+func TestHomeChipsAndSpeedDial(t *testing.T) {
+	f := &fakeService{home: HomePage{
+		Chips:   []Chip{{Title: "Chill", Params: "p1"}},
+		Shelves: []Shelf{{Title: "Fake Shelf", Items: []RowItem{{Kind: "song", Title: "Fake Song", VideoID: "vid1", Duration: 200}}}},
+	}}
+	a := testApp(f, settings{})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+	for _, want := range []string{"Semua", "Chill", "Explore", "Moods & genres", "Charts", "New releases", "Statistik", "Fake Song"} {
+		if !tt.HasText(want) {
+			t.Errorf("home missing %q, texts %q", want, tt.Texts())
+		}
+	}
+	if errs := tt.Untracked(); len(errs) > 0 {
+		t.Errorf("untracked signal reads at %v", errs)
+	}
+}
+
+func TestExploreAndMoodsPages(t *testing.T) {
+	f := &fakeService{
+		explore: ExplorePage{
+			Moods: []NavButton{
+				{Title: "New releases", BrowseID: "FEmusic_new_releases"},
+				{Title: "Charts", BrowseID: "FEmusic_charts"},
+				{Title: "Moods & genres", BrowseID: "FEmusic_moods_and_genres"},
+				{Title: "Chill", BrowseID: "FEmusic_moods_and_genres_category", Params: "g1"},
+			},
+			Shelves: []Shelf{{Title: "Trending Now", Items: []RowItem{{Kind: "playlist", Title: "Mix One", BrowseID: "VL1"}}}},
+		},
+		moods: []NavGroup{{Title: "Genres", Buttons: []NavButton{{Title: "Pop", BrowseID: "FEmusic_moods_and_genres_category", Params: "g2"}}}},
+	}
+	a := testApp(f, settings{})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+
+	if err := tt.Click("Explore"); err != nil {
+		t.Fatalf("click Explore: %v", err)
+	}
+	settle(tt)
+	for _, want := range []string{"New releases", "Charts", "Chill", "Trending Now", "Mix One"} {
+		if !tt.HasText(want) {
+			t.Errorf("explore missing %q, texts %q", want, tt.Texts())
+		}
+	}
+
+	a.navigate(route{Page: "moods"})
+	settle(tt)
+	for _, want := range []string{"Genres", "Pop"} {
+		if !tt.HasText(want) {
+			t.Errorf("moods page missing %q, texts %q", want, tt.Texts())
+		}
+	}
+	if errs := tt.Untracked(); len(errs) > 0 {
+		t.Errorf("untracked signal reads at %v", errs)
+	}
+}
+
+func TestLibraryPage(t *testing.T) {
+	f := &fakeService{library: []RowItem{
+		{Kind: "playlist", Title: "Lib Playlist", Subtitle: "Playlist", BrowseID: "VL9"},
+	}}
+	a := testApp(f, settings{})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+
+	a.navigate(route{Page: "library"})
+	settle(tt)
+	if !tt.HasText("Masuk dengan akun Google untuk melihat playlist, lagu, album, dan artis di library-mu.") {
+		t.Errorf("logged-out library hint missing, texts %q", tt.Texts())
+	}
+	a.cookie.Set("SAPISID=x")
+	a.loggedIn.Set(true)
+	settle(tt)
+	for _, want := range []string{"Playlists", "Lagu", "Album", "Artis", "Podcast", "Lib Playlist"} {
+		if !tt.HasText(want) {
+			t.Errorf("library missing %q, texts %q", want, tt.Texts())
+		}
+	}
+}
+
+func TestStatsPage(t *testing.T) {
+	f := &fakeService{}
+	a := testApp(f, settings{Stats: []PlayStat{
+		{VideoID: "v1", Title: "Top Song", Artists: "Singer One, Singer Two", Count: 3, Seconds: 200},
+		{VideoID: "v2", Title: "Second Song", Artists: "Singer One", Count: 1, Seconds: 180},
+	}})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+	a.navigate(route{Page: "stats"})
+	settle(tt)
+	for _, want := range []string{"Statistik", "Total putar", "4", "Lagu paling sering diputar", "Top Song", "3×", "Artis paling sering diputar", "Singer One", "Singer Two"} {
+		if !tt.HasText(want) {
+			t.Errorf("stats missing %q, texts %q", want, tt.Texts())
+		}
+	}
+	if errs := tt.Untracked(); len(errs) > 0 {
+		t.Errorf("untracked signal reads at %v", errs)
+	}
+}
+
+func TestSearchDiscovery(t *testing.T) {
+	song := Song{VideoID: "fav1", Title: "Fav Song", Artists: "Fav Artist", Duration: 100}
+	f := &fakeService{explore: ExplorePage{Shelves: []Shelf{{Title: "Explore Shelf", Items: []RowItem{{Kind: "playlist", Title: "Ex Card", BrowseID: "VL2"}}}}}}
+	a := testApp(f, settings{Favorites: []Song{song}})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+
+	if err := tt.Click("Buka pencarian"); err != nil {
+		t.Fatalf("click search: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("Explore Shelf") || !tt.HasText("Saran") {
+		t.Errorf("search discovery missing, texts %q", tt.Texts())
+	}
+	if err := tt.Click("Saran"); err != nil {
+		t.Fatalf("click Saran: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("Mungkin kamu suka") || !tt.HasText("Fav Song") {
+		t.Errorf("search suggestions missing, texts %q", tt.Texts())
+	}
+}
+
+func TestSearchFilterChips(t *testing.T) {
+	f := &fakeService{rows: []RowItem{
+		{Kind: "song", Title: "Only Song", Subtitle: "A", VideoID: "v1", Duration: 100},
+		{Kind: "album", Title: "Only Album", Subtitle: "B", BrowseID: "MPREb_1"},
+	}}
+	a := testApp(f, settings{})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+	if err := tt.Click("Buka pencarian"); err != nil {
+		t.Fatalf("click search: %v", err)
+	}
+	settle(tt)
+	a.searchQuery.Set("x")
+	settle(tt)
+	if !tt.HasText("Only Song") || !tt.HasText("Only Album") {
+		t.Fatalf("results missing, texts %q", tt.Texts())
+	}
+	if err := tt.Click("Album"); err != nil {
+		t.Fatalf("click Album filter: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("Only Album") || tt.HasText("Only Song") {
+		t.Errorf("filter Album failed, texts %q", tt.Texts())
 	}
 }

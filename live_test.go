@@ -20,7 +20,7 @@ func TestLiveYouTubeMusic(t *testing.T) {
 	defer cancel()
 	it := NewInnerTube()
 
-	home, err := it.Home(ctx)
+	home, err := it.Home(ctx, "")
 	if err != nil {
 		t.Fatalf("Home: %v", err)
 	}

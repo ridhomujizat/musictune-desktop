@@ -260,18 +260,65 @@ func (it *InnerTube) webRemixPost(ctx context.Context, endpoint string, body map
 	return resp, err
 }
 
-// Home fetches the shelves of the home page and of the explore page.
-func (it *InnerTube) Home(ctx context.Context) (HomePage, error) {
+// Home fetches the home feed: its category chips and shelves. params
+// comes from a chip and filters the feed; the explore shelves are mixed in
+// for the unfiltered feed so there is always something to browse.
+func (it *InnerTube) Home(ctx context.Context, params string) (HomePage, error) {
 	var page HomePage
-	resp, err := it.webRemixPost(ctx, "browse", map[string]any{"browseId": "FEmusic_home"})
+	body := map[string]any{"browseId": "FEmusic_home"}
+	if params != "" {
+		body["params"] = params
+	}
+	resp, err := it.webRemixPost(ctx, "browse", body)
 	if err != nil {
 		return page, err
 	}
+	page.Chips = parseHomeChips(resp)
 	page.Shelves = append(page.Shelves, parseHomeShelves(resp)...)
-	if explore, err := it.webRemixPost(ctx, "browse", map[string]any{"browseId": "FEmusic_explore"}); err == nil {
-		page.Shelves = append(page.Shelves, parseHomeShelves(explore)...)
+	if params == "" {
+		if explore, err := it.webRemixPost(ctx, "browse", map[string]any{"browseId": "FEmusic_explore"}); err == nil {
+			page.Shelves = appendUniqueShelves(page.Shelves, parseHomeShelves(explore))
+		}
 	}
 	return page, nil
+}
+
+// Explore fetches the Explore discovery page: its shortcut buttons and
+// shelves.
+func (it *InnerTube) Explore(ctx context.Context) (ExplorePage, error) {
+	resp, err := it.webRemixPost(ctx, "browse", map[string]any{"browseId": "FEmusic_explore"})
+	if err != nil {
+		return ExplorePage{}, err
+	}
+	return ExplorePage{Moods: parseNavButtons(resp), Shelves: parseHomeShelves(resp)}, nil
+}
+
+// MoodsGenres fetches the Moods & genres grids.
+func (it *InnerTube) MoodsGenres(ctx context.Context) ([]NavGroup, error) {
+	resp, err := it.webRemixPost(ctx, "browse", map[string]any{"browseId": "FEmusic_moods_and_genres"})
+	if err != nil {
+		return nil, err
+	}
+	return parseMoodsGenres(resp), nil
+}
+
+// Library fetches one library collection of the signed-in account.
+func (it *InnerTube) Library(ctx context.Context, kind string) ([]RowItem, error) {
+	id := map[string]string{
+		"playlists": "FEmusic_liked_playlists",
+		"songs":     "FEmusic_liked_videos",
+		"albums":    "FEmusic_liked_albums",
+		"artists":   "FEmusic_library_corpus_artists",
+		"podcasts":  "FEmusic_library_corpus_podcasts",
+	}[kind]
+	if id == "" {
+		return nil, fmt.Errorf("koleksi tidak dikenal: %s", kind)
+	}
+	resp, err := it.webRemixPost(ctx, "browse", map[string]any{"browseId": id})
+	if err != nil {
+		return nil, err
+	}
+	return parseLibraryRows(resp), nil
 }
 
 // Search searches YouTube Music for songs, albums, playlists and artists.
@@ -1057,6 +1104,110 @@ func parseBrowseResponse(resp map[string]any) (BrowsePage, error) {
 		return page, fmt.Errorf("halaman tidak ditemukan")
 	}
 	return page, nil
+}
+
+// parseHomeChips reads the category chips of the home feed.
+func parseHomeChips(resp map[string]any) []Chip {
+	var chips []Chip
+	seen := map[string]bool{}
+	for _, holder := range findAll(resp, "chips") {
+		for _, c := range asSlice(holder) {
+			cr := asMap(asMap(c)["chipCloudChipRenderer"])
+			if cr == nil {
+				continue
+			}
+			title := strings.TrimSpace(textOf(cr["text"]))
+			if title == "" || seen[title] {
+				continue
+			}
+			be := asMap(asMap(cr["navigationEndpoint"])["browseEndpoint"])
+			params := asString(be["params"])
+			if params == "" {
+				params = asString(asMap(asMap(cr["onDeselectedCommand"])["browseEndpoint"])["params"])
+			}
+			seen[title] = true
+			chips = append(chips, Chip{Title: title, Params: params})
+		}
+	}
+	return chips
+}
+
+// parseNavButtons reads musicNavigationButtonRenderer buttons: the
+// Explore shortcuts and the Moods & genres grid entries.
+func parseNavButtons(holder any) []NavButton {
+	var out []NavButton
+	seen := map[string]bool{}
+	for _, nb := range findAll(holder, "musicNavigationButtonRenderer") {
+		m := asMap(nb)
+		title := strings.TrimSpace(textOf(m["buttonText"]))
+		if title == "" || seen[title] {
+			continue
+		}
+		be := asMap(asMap(m["clickCommand"])["browseEndpoint"])
+		seen[title] = true
+		out = append(out, NavButton{Title: title, BrowseID: asString(be["browseId"]), Params: asString(be["params"])})
+	}
+	return out
+}
+
+// parseMoodsGenres reads the Moods & moments and Genres grids.
+func parseMoodsGenres(resp map[string]any) []NavGroup {
+	var groups []NavGroup
+	for _, g := range findAll(resp, "gridRenderer") {
+		gm := asMap(g)
+		title := strings.TrimSpace(textOf(asMap(asMap(gm["header"])["gridHeaderRenderer"])["title"]))
+		if title == "" {
+			title = strings.TrimSpace(textOf(firstFind(gm, "gridHeaderRenderer")))
+		}
+		buttons := parseNavButtons(asSlice(gm["items"]))
+		if len(buttons) == 0 {
+			continue
+		}
+		groups = append(groups, NavGroup{Title: title, Buttons: buttons})
+	}
+	return groups
+}
+
+// parseLibraryRows reads the cards and rows of a library collection.
+func parseLibraryRows(resp map[string]any) []RowItem {
+	var rows []RowItem
+	seen := map[string]bool{}
+	add := func(r RowItem) {
+		id := r.Kind + "|" + r.VideoID + "|" + r.BrowseID
+		if seen[id] {
+			return
+		}
+		seen[id] = true
+		rows = append(rows, r)
+	}
+	for _, c := range findAll(resp, "musicTwoRowItemRenderer") {
+		if r, ok := parseTwoRow(asMap(c)); ok {
+			add(r)
+		}
+	}
+	for _, c := range findAll(resp, "musicResponsiveListItemRenderer") {
+		if r, ok := parseResponsiveRow(asMap(c)); ok {
+			add(r)
+		}
+	}
+	return rows
+}
+
+// appendUniqueShelves adds shelves whose title is not there yet.
+func appendUniqueShelves(dst []Shelf, more []Shelf) []Shelf {
+	seen := map[string]bool{}
+	for _, sh := range dst {
+		seen[strings.ToLower(sh.Title)] = true
+	}
+	for _, sh := range more {
+		key := strings.ToLower(sh.Title)
+		if sh.Title != "" && seen[key] {
+			continue
+		}
+		seen[key] = true
+		dst = append(dst, sh)
+	}
+	return dst
 }
 
 // parseTimedLyrics reads timedLyricsData lines of an Android Music lyrics

@@ -53,9 +53,44 @@ type BrowsePage struct {
 	Shelves   []Shelf
 }
 
-// HomePage is the shelves of the home page.
+// Chip is one category chip at the top of the home feed.
+type Chip struct {
+	Title  string
+	Params string
+}
+
+// HomePage is the chips and shelves of the home feed.
 type HomePage struct {
+	Chips   []Chip
 	Shelves []Shelf
+}
+
+// NavButton is one shortcut of the Explore page or a Moods & genres grid.
+type NavButton struct {
+	Title    string
+	BrowseID string
+	Params   string
+}
+
+// NavGroup is a titled grid of nav buttons (Moods & moments, Genres).
+type NavGroup struct {
+	Title   string
+	Buttons []NavButton
+}
+
+// ExplorePage is the discovery page: shortcut buttons and its shelves.
+type ExplorePage struct {
+	Moods   []NavButton
+	Shelves []Shelf
+}
+
+// PlayStat counts how often a track was played, for the stats page.
+type PlayStat struct {
+	VideoID string `json:"videoId"`
+	Title   string `json:"title"`
+	Artists string `json:"artists,omitempty"`
+	Count   int    `json:"count"`
+	Seconds int    `json:"seconds,omitempty"` // length of the track
 }
 
 // LyricLine is one line of lyrics, with its start time when synced.

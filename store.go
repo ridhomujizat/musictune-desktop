@@ -9,15 +9,16 @@ import (
 
 // settings is what the app keeps between runs.
 type settings struct {
-	Cookie        string  `json:"cookie,omitempty"`
-	Volume        float64 `json:"volume"`
-	Favorites     []Song  `json:"favorites,omitempty"`
-	Recent        []Song  `json:"recent,omitempty"`
-	Shuffle       bool    `json:"shuffle,omitempty"`
-	Repeat        string  `json:"repeat,omitempty"`
-	AccountName   string  `json:"accountName,omitempty"`
-	AccountEmail  string  `json:"accountEmail,omitempty"`
-	AccountAvatar string  `json:"accountAvatar,omitempty"`
+	Cookie        string     `json:"cookie,omitempty"`
+	Volume        float64    `json:"volume"`
+	Favorites     []Song     `json:"favorites,omitempty"`
+	Recent        []Song     `json:"recent,omitempty"`
+	Shuffle       bool       `json:"shuffle,omitempty"`
+	Repeat        string     `json:"repeat,omitempty"`
+	AccountName   string     `json:"accountName,omitempty"`
+	AccountEmail  string     `json:"accountEmail,omitempty"`
+	AccountAvatar string     `json:"accountAvatar,omitempty"`
+	Stats         []PlayStat `json:"stats,omitempty"`
 }
 
 // stateStore reads and writes settings to a JSON file in the user data
