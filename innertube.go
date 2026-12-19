@@ -448,8 +448,8 @@ func (it *InnerTube) Account(ctx context.Context) (AccountInfo, error) {
 // lyrics, read from the next (watch next) response.
 func (it *InnerTube) lyricsBrowseEndpoint(ctx context.Context, videoID string) (string, string, error) {
 	resp, err := it.webRemixPost(ctx, "next", map[string]any{
-		"videoId":                        videoID,
-		"isAudioOnly":                    true,
+		"videoId":                       videoID,
+		"isAudioOnly":                   true,
 		"enablePersistentPlaylistPanel": true,
 	})
 	if err != nil {

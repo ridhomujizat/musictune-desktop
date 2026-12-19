@@ -74,8 +74,8 @@ func TestHomeView(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 820)
 	settle(tt)
 
-	if !tt.HasText("Beranda") {
-		t.Errorf("home page header missing, texts %q", tt.Texts())
+	if !tt.HasText("Musictune") || !tt.HasText("New Feed") {
+		t.Errorf("top bar missing, texts %q", tt.Texts())
 	}
 	if !tt.HasText("Fake Shelf") {
 		t.Errorf("shelf title missing, texts %q", tt.Texts())
@@ -130,8 +130,8 @@ func TestFavoritesAndQueuePanels(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 820)
 	settle(tt)
 
-	if err := tt.Click("Disukai"); err != nil {
-		t.Fatalf("click Disukai: %v", err)
+	if err := tt.Click("Favorite Songs"); err != nil {
+		t.Fatalf("click Favorite Songs: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("Liked Song") {
@@ -165,8 +165,8 @@ func TestSettingsPage(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 820)
 	settle(tt)
 
-	if err := tt.Click("Akun & Pengaturan"); err != nil {
-		t.Fatalf("click settings: %v", err)
+	if err := tt.Click("My Account"); err != nil {
+		t.Fatalf("click My Account: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("Akun YouTube Music") {

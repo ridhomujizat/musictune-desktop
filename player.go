@@ -165,6 +165,7 @@ func (a *app) startCurrent() {
 	if song.VideoID == "" {
 		return
 	}
+	a.recordRecent(song)
 	gen := a.playGen.Add(1)
 	a.stopPlayer()
 	a.playing.Set(false)
@@ -474,4 +475,21 @@ func (a *app) tick() {
 			a.playing.Set(playing)
 		}
 	})
+}
+
+// shufflePlay plays the favorites, or the recently played songs when there
+// are no favorites, starting at a random song with shuffle on.
+func (a *app) shufflePlay() {
+	songs := a.favorites.Peek()
+	if len(songs) == 0 {
+		songs = a.recent.Peek()
+	}
+	if len(songs) == 0 {
+		return
+	}
+	if !a.shuffle.Peek() {
+		a.shuffle.Set(true)
+		a.persist()
+	}
+	a.playList(songs, rand.IntN(len(songs)))
 }

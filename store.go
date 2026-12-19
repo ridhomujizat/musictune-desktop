@@ -12,6 +12,7 @@ type settings struct {
 	Cookie       string  `json:"cookie,omitempty"`
 	Volume       float64 `json:"volume"`
 	Favorites    []Song  `json:"favorites,omitempty"`
+	Recent       []Song  `json:"recent,omitempty"`
 	Shuffle      bool    `json:"shuffle,omitempty"`
 	Repeat       string  `json:"repeat,omitempty"`
 	AccountName  string  `json:"accountName,omitempty"`

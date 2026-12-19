@@ -62,6 +62,7 @@ type app struct {
 	repeat     *ui.Signal[string]
 	seekFrac   *ui.Signal[float64]
 	favorites  *ui.Signal[[]Song]
+	recent     *ui.Signal[[]Song]
 	panelOpen  *ui.Signal[bool]
 	panelTab   *ui.Signal[int]
 	errMsg     *ui.Signal[string]
@@ -73,6 +74,8 @@ type app struct {
 	cookieDraft  *ui.Signal[string]
 	loginBusy    *ui.Signal[bool]
 	loginErr     *ui.Signal[string]
+
+	homeTab *ui.Signal[int]
 
 	searchDraft *ui.Signal[string]
 	searchQuery *ui.Signal[string]
@@ -140,6 +143,7 @@ func newApp(svc musicService, st *stateStore) *app {
 		repeat:     ui.NewSignal(saved.Repeat),
 		seekFrac:   ui.NewSignal(0.0),
 		favorites:  ui.NewSignalFunc(saved.Favorites, slices.Equal),
+		recent:     ui.NewSignalFunc(saved.Recent, slices.Equal),
 		panelOpen:  ui.NewSignal(false),
 		panelTab:   ui.NewSignal(0),
 		errMsg:     ui.NewSignal(""),
@@ -155,6 +159,8 @@ func newApp(svc musicService, st *stateStore) *app {
 		browserWaiting: ui.NewSignal(false),
 		browserName:    ui.NewSignal(""),
 		browserPhase:   ui.NewSignal(""),
+
+		homeTab: ui.NewSignal(0),
 
 		searchDraft: ui.NewSignal(""),
 		searchQuery: ui.NewSignal(""),
@@ -188,6 +194,7 @@ func (a *app) persist() {
 		Cookie:       a.cookie.Peek(),
 		Volume:       a.volume.Peek(),
 		Favorites:    a.favorites.Peek(),
+		Recent:       a.recent.Peek(),
 		Shuffle:      a.shuffle.Peek(),
 		Repeat:       a.repeat.Peek(),
 		AccountName:  a.accountName.Peek(),
@@ -377,6 +384,32 @@ func (a *app) fetchLyrics(ctx context.Context, song Song) (Lyrics, error) {
 		return yt.lyr, nil
 	}
 	return Lyrics{}, fmt.Errorf("lirik tidak tersedia untuk lagu ini")
+}
+
+// recordRecent puts a song at the front of the recently played list.
+func (a *app) recordRecent(sc Song) {
+	if sc.VideoID == "" {
+		return
+	}
+	a.recent.Update(func(list []Song) []Song {
+		entry := sc
+		entry.UID = sc.VideoID
+		entry.ContextID = ""
+		entry.Index = 0
+		out := make([]Song, 0, 21)
+		out = append(out, entry)
+		for _, x := range list {
+			if x.VideoID == sc.VideoID {
+				continue
+			}
+			out = append(out, x)
+			if len(out) >= 20 {
+				break
+			}
+		}
+		return out
+	})
+	a.persist()
 }
 
 // ---- Favorites ----
