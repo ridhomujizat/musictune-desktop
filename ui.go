@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"strings"
 
@@ -1098,12 +1097,12 @@ func (a *app) playerBar() {
 	})
 }
 
-// waveform draws a decorative bar visualizer driven by the playback
-// position and colored by progress; pressing or dragging on it seeks.
+// spectrum draws the live FFT bar levels of the playing song; pressing or
+// dragging on it seeks.
 func (a *app) waveform() {
-	const bars = 40
+	const bars = spectrumBars
 	var el ui.Element
-	ui.Row().Style(s.Grow(1), s.MinWidth(100), s.MaxWidth(300), s.Height(30), s.Gap(3),
+	ui.Row().Style(s.Grow(1), s.MinWidth(128), s.MaxWidth(300), s.Height(30), s.Gap(5),
 		s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
 		Ref(&el).
 		OnPointer(func(ev ui.PointerEvent) {
@@ -1121,22 +1120,12 @@ func (a *app) waveform() {
 		}).Children(func() {
 		for i := 0; i < bars; i++ {
 			idx := i
-			frac := float32(idx) / float32(bars-1)
-			ui.Box().Style(s.Width(3.2), s.Radius(2),
+			ui.Box().Style(s.Grow(1), s.MinWidth(4), s.MaxWidth(9), s.Radius(3),
 				s.Height(func() float32 {
-					h := a.waveHeight(idx)
-					if a.current.Get().VideoID == "" {
-						return 4 + h*10
-					}
-					if a.playing.Get() {
-						pos := a.position.Get()
-						h *= float32(0.86 + 0.14*math.Abs(math.Sin(pos*2.2+float64(idx)*0.6)))
-					}
-					return 4 + h*26
+					return 4 + a.spectrumLevel(idx)*26
 				}),
 				s.Background(func() s.Color {
-					d := a.duration.Get()
-					if d > 0 && float32(a.position.Get()/d) >= frac {
+					if a.playing.Get() {
 						return colAccent
 					}
 					return colBarIdle
