@@ -72,8 +72,6 @@ var (
 	barIconBtn = s.Of(s.Width(30), s.Height(30), s.Padding(0), s.Radius(15), s.Background(s.Transparent),
 		s.BorderWidth(0), s.TextColor(colBarText), s.FontSize(13), s.Align(s.Center), s.Justify(s.Center),
 		s.Hover(s.Background(colBarHover)))
-	barTextBtn = s.Of(s.PaddingX(9), s.PaddingY(5), s.Radius(9), s.Background(s.Transparent),
-		s.BorderWidth(0), s.TextColor(colBarMute), s.FontSize(11), s.Hover(s.Background(colBarHover)))
 	barPlayBtn = s.Of(s.Width(34), s.Height(34), s.Padding(0), s.Radius(17), s.Background(colAccent),
 		s.TextColor(colAccentInk), s.BorderWidth(0), s.FontSize(13), s.FontWeight(s.Bold),
 		s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Hex("#f5df6a"))))
@@ -90,9 +88,10 @@ var appScrollbar = ui.ScrollbarStyle{
 	Active:     s.RGBA(27, 24, 21, 0.55),
 }
 
-// scrollArea is a ScrollView with its bar always shown.
+// scrollArea is a ScrollView whose bar fades in while the page scrolls or
+// the pointer is over it, keeping the pages clean at rest.
 func scrollArea() ui.Element {
-	return ui.ScrollView().KeepScrollbars(true).ScrollbarStyle(appScrollbar)
+	return ui.ScrollView().ScrollbarStyle(appScrollbar)
 }
 
 // view makes the window's interface. It runs once, as the window opens.
@@ -248,6 +247,14 @@ func (a *app) homePage() {
 				ui.Loading(func() { a.loadingView("Memuat beranda…") }, func() {
 					scrollArea().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 						ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(26)).Children(func() {
+							ui.Show(func() bool { return a.sessionExpired.Get() }, func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(12), s.Padding(14, 16, 14, 16), s.Radius(14),
+									s.Background(colPanel)).Children(func() {
+									ui.Text("Sesi login YouTube Music sudah berakhir, jadi beranda masih menampilkan konten umum. Login ulang untuk memuat beranda akunmu.").
+										Style(s.FontSize(12), s.TextColor(colInk), s.Grow(1), s.MaxLines(2))
+									ui.Button("Login ulang").OnClick(func() { a.navigate(route{Page: "settings"}) }).Style(darkBtn)
+								})
+							})
 							a.heroBanner(home)
 							ui.For(func() []Shelf { return visibleShelves(home.Get().Shelves, a.homeTab.Get()) },
 								func(sh Shelf) string { return sh.UID }, func(sh Shelf) {
@@ -630,7 +637,14 @@ func (a *app) settingsPage() {
 								Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colInk))
 							ui.Text(func() string { return a.accountEmail.Get() }).
 								Style(s.FontSize(12), s.TextColor(colInkMute))
-							ui.Row().Children(func() {
+							ui.Show(func() bool { return a.sessionExpired.Get() }, func() {
+								ui.Text("Sesi Google sudah berakhir atau cookie-nya tidak lagi berlaku. Login ulang supaya beranda, rekomendasi, dan halaman akunmu kembali muncul.").
+									Style(s.FontSize(12), s.TextColor(colDanger), s.MaxWidth(560))
+							})
+							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+								ui.Show(func() bool { return a.sessionExpired.Get() }, func() {
+									ui.Button("Login ulang").OnClick(a.logout).Style(darkBtn)
+								})
 								ui.Button("Keluar").OnClick(a.logout).Style(plainBtn)
 							})
 						})
@@ -1029,7 +1043,10 @@ func (a *app) lyricRow(l LyricLine, lyr *ui.Async[Lyrics]) {
 // ---- Bottom player pill ----
 
 func (a *app) playerBar() {
-	ui.Watch(a.volume.Get, func(v, _ float64) { a.applyVolume(v) })
+	ui.Watch(a.volume.Get, func(v, _ float64) {
+		a.applyVolume(v)
+		a.persist()
+	})
 
 	ui.Row().Style(s.Width(s.Fill), s.MaxWidth(1000), s.Height(62), s.Radius(20), s.Background(colBar),
 		s.PaddingX(18), s.Gap(12), s.Align(s.Center),
@@ -1057,7 +1074,7 @@ func (a *app) playerBar() {
 		})
 
 		// Transport.
-		ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			ui.Button("").OnClick(a.prev).Style(barIconBtn).Label("Sebelumnya").Tooltip("Sebelumnya").Children(func() {
 				ui.Icon(iconPrev).Style(s.Width(16), s.Height(16))
 			})
@@ -1088,7 +1105,7 @@ func (a *app) playerBar() {
 			return fmtDuration(a.position.Get()) + " / " + fmtDuration(a.duration.Get())
 		}).Style(s.FontSize(11), s.TextColor(colBarMute), s.Width(84), s.TextAlign(s.Center))
 
-		ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			ui.Button("").OnClick(a.toggleShuffle).Style(barIconBtn, s.When(func() bool { return a.shuffle.Get() },
 				s.Of(s.Background(colBarHover), s.TextColor(colAccent)))).Label("Acak").Tooltip("Acak").Children(func() {
 				ui.Icon(iconShuffle).Style(s.Width(16), s.Height(16))
@@ -1101,12 +1118,47 @@ func (a *app) playerBar() {
 					ui.Icon(iconRepeat).Style(s.Width(16), s.Height(16))
 				})
 			})
-			ui.Button("Lirik").OnClick(func() { a.openPanel(1) }).Style(barTextBtn, s.When(func() bool { return a.panelTab.Get() == 1 },
-				s.Of(s.Background(colBarHover), s.TextColor(colAccent))))
-			ui.Button("Antrean").OnClick(func() { a.openPanel(0) }).Style(barTextBtn, s.When(func() bool { return a.panelTab.Get() == 0 },
-				s.Of(s.Background(colBarHover), s.TextColor(colAccent))))
-			ui.Slider(a.volume, 0, 1).OnChange(a.persist).Style(s.Width(62))
+			ui.Button("").OnClick(func() { a.openPanel(1) }).Style(barIconBtn, s.When(func() bool { return a.panelTab.Get() == 1 },
+				s.Of(s.Background(colBarHover), s.TextColor(colAccent)))).Label("Lirik").Tooltip("Lirik").Children(func() {
+				ui.Icon(iconMic).Style(s.Width(16), s.Height(16))
+			})
+			ui.Button("").OnClick(func() { a.openPanel(0) }).Style(barIconBtn, s.When(func() bool { return a.panelTab.Get() == 0 },
+				s.Of(s.Background(colBarHover), s.TextColor(colAccent)))).Label("Antrean").Tooltip("Antrean").Children(func() {
+				ui.Icon(iconQueue).Style(s.Width(16), s.Height(16))
+			})
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.PaddingLeft(6)).Children(func() {
+				ui.Icon(iconVolume).Style(s.Width(16), s.Height(16), s.TextColor(colBarMute))
+				a.volumeControl()
+			})
 		})
+	})
+}
+
+// volumeControl is the pill's volume bar: a slim track filled in the accent
+// colour with a small round thumb, so it matches the pill instead of the
+// system's blue slider.
+func (a *app) volumeControl() {
+	el := ui.SliderBase(a.volume, 0, 1).Label("Volume").
+		Style(s.Width(80), s.Height(24), s.Cursor(s.CursorPointer))
+	el.Draw(func(p *ui.Painter, r ui.Rect) {
+		v := float32(a.volume.Peek())
+		if v < 0 {
+			v = 0
+		}
+		if v > 1 {
+			v = 1
+		}
+		trackY := r.Y + r.H/2 - 2
+		p.Fill(ui.Rect{X: r.X, Y: trackY, W: r.W, H: 4}, s.RGBA(255, 255, 255, 0.16), 2)
+		if v > 0 {
+			p.Fill(ui.Rect{X: r.X, Y: trackY, W: max(4, r.W*v), H: 4}, colAccent, 2)
+		}
+		cx := r.X + r.W*v
+		p.Fill(ui.Rect{X: cx - 5, Y: r.Y + r.H/2 - 5, W: 10, H: 10}, colBarText, 5)
+	})
+	ui.Effect(func() {
+		a.volume.Get()
+		el.Repaint()
 	})
 }
 

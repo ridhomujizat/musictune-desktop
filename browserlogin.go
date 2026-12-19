@@ -266,13 +266,17 @@ func (a *app) runBrowserLogin(ctx context.Context, cancel context.CancelFunc, br
 	probe := NewInnerTube()
 	probe.SetCookie(cookie)
 	info, ierr := probe.Account(vctx)
-	if ierr != nil {
+	expired := ierr != nil
+	if expired {
 		info = AccountInfo{Name: "Akun YouTube Music"}
 	}
 	if strings.TrimSpace(info.Name) == "" {
 		info.Name = "Akun YouTube Music"
 	}
-	a.post(func() { a.finishBrowserLogin(cookie, info) })
+	a.post(func() {
+		a.finishBrowserLogin(cookie, info)
+		a.sessionExpired.Set(expired)
+	})
 }
 
 // finishBrowserLogin stores the session the browser signed in with.

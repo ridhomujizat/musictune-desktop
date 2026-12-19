@@ -26,5 +26,8 @@ var (
 	iconPlus        = svgIcon(`<path d="M12 5v14"/><path d="M5 12h14"/>`)
 	iconClose       = svgIcon(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`)
 	iconBack        = svgIcon(`<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>`)
+	iconMic         = svgIcon(`<path d="M12 2.5a3 3 0 0 0-3 3v6.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3Z"/><path d="M19 11.5v1a7 7 0 0 1-14 0v-1"/><path d="M12 19.5V22"/>`)
+	iconQueue       = svgIcon(`<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>`)
+	iconVolume      = svgIcon(`<path d="M11 5 6 9H2.5v6H6l5 4V5Z"/><path d="M15.5 8.6a5 5 0 0 1 0 6.8"/><path d="M18.6 5.8a8.5 8.5 0 0 1 0 12.4"/>`)
 	iconMusic       = svgIcon(`<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>`)
 )

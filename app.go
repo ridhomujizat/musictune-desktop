@@ -67,14 +67,15 @@ type app struct {
 	panelTab   *ui.Signal[int]
 	errMsg     *ui.Signal[string]
 
-	loggedIn      *ui.Signal[bool]
-	accountName   *ui.Signal[string]
-	accountEmail  *ui.Signal[string]
-	accountAvatar *ui.Signal[string]
-	cookie        *ui.Signal[string]
-	cookieDraft   *ui.Signal[string]
-	loginBusy     *ui.Signal[bool]
-	loginErr      *ui.Signal[string]
+	loggedIn       *ui.Signal[bool]
+	sessionExpired *ui.Signal[bool]
+	accountName    *ui.Signal[string]
+	accountEmail   *ui.Signal[string]
+	accountAvatar  *ui.Signal[string]
+	cookie         *ui.Signal[string]
+	cookieDraft    *ui.Signal[string]
+	loginBusy      *ui.Signal[bool]
+	loginErr       *ui.Signal[string]
 
 	homeTab *ui.Signal[int]
 
@@ -154,14 +155,15 @@ func newApp(svc musicService, st *stateStore) *app {
 		panelTab:   ui.NewSignal(0),
 		errMsg:     ui.NewSignal(""),
 
-		loggedIn:      ui.NewSignal(signedIn),
-		accountName:   ui.NewSignal(saved.AccountName),
-		accountEmail:  ui.NewSignal(saved.AccountEmail),
-		accountAvatar: ui.NewSignal(saved.AccountAvatar),
-		cookie:        ui.NewSignal(saved.Cookie),
-		cookieDraft:   ui.NewSignal(""),
-		loginBusy:     ui.NewSignal(false),
-		loginErr:      ui.NewSignal(""),
+		loggedIn:       ui.NewSignal(signedIn),
+		sessionExpired: ui.NewSignal(false),
+		accountName:    ui.NewSignal(saved.AccountName),
+		accountEmail:   ui.NewSignal(saved.AccountEmail),
+		accountAvatar:  ui.NewSignal(saved.AccountAvatar),
+		cookie:         ui.NewSignal(saved.Cookie),
+		cookieDraft:    ui.NewSignal(""),
+		loginBusy:      ui.NewSignal(false),
+		loginErr:       ui.NewSignal(""),
 
 		browserWaiting: ui.NewSignal(false),
 		browserName:    ui.NewSignal(""),
@@ -491,6 +493,7 @@ func (a *app) login() {
 			client.SetCookie(cookie)
 			a.cookie.Set(cookie)
 			a.loggedIn.Set(true)
+			a.sessionExpired.Set(false)
 			a.accountName.Set(info.Name)
 			a.accountEmail.Set(info.Email)
 			a.accountAvatar.Set(info.Thumbnail)
@@ -506,6 +509,7 @@ func (a *app) logout() {
 	}
 	a.cookie.Set("")
 	a.loggedIn.Set(false)
+	a.sessionExpired.Set(false)
 	a.accountName.Set("")
 	a.accountEmail.Set("")
 	a.accountAvatar.Set("")
@@ -535,9 +539,17 @@ func (a *app) refreshAccount() {
 		defer cancel()
 		info, err := client.Account(ctx)
 		if err != nil {
+			// The saved cookie no longer signs in, so the pages fall back
+			// to the public content: say so instead of hiding it.
+			a.post(func() {
+				if a.loggedIn.Peek() && client.HasAuth() {
+					a.sessionExpired.Set(true)
+				}
+			})
 			return
 		}
 		a.post(func() {
+			a.sessionExpired.Set(false)
 			if info.Name != "" {
 				a.accountName.Set(info.Name)
 			}
