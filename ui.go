@@ -107,6 +107,10 @@ func (a *app) view() {
 			s.PaddingX(24), s.ZIndex(2)).Children(func() {
 			a.playerBar()
 		})
+		// The lyrics splash covers everything, drawn from the cover colour.
+		ui.Show(func() bool { return a.lyricsMode.Get() }, func() {
+			a.lyricsSplash()
+		})
 	})
 }
 
@@ -1037,9 +1041,11 @@ func (a *app) nowPlayingPanel() {
 
 func (a *app) nowPlayingTab() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Gap(14)).Children(func() {
-		a.coverOf(func() string { return a.current.Get().Thumbnail }, 244, 244, 16).Style(s.AlignSelf(s.Center))
+		a.coverOf(func() string { return a.current.Get().Thumbnail }, 244, 244, 16).
+			Style(s.AlignSelf(s.Center), s.Cursor(s.CursorPointer)).OnClick(a.splashOpen)
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Cursor(s.CursorPointer)).
+				OnClick(a.splashOpen).Children(func() {
 				ui.Text(func() string {
 					sc := a.current.Get()
 					if sc.Title == "" {
@@ -1194,8 +1200,9 @@ func (a *app) playerBar() {
 		s.PaddingX(18), s.Gap(12), s.Align(s.Center),
 		s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.28)}),
 	).Children(func() {
-		// What is playing.
-		ui.Row().Style(s.Width(196), s.Gap(10), s.Align(s.Center)).Children(func() {
+		// What is playing; pressing the cover or title opens the lyrics splash.
+		ui.Row().Style(s.Width(196), s.Gap(10), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+			OnClick(a.splashOpen).Children(func() {
 			a.coverOf(func() string { return a.current.Get().Thumbnail }, 42, 42, 9)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
 				ui.Text(func() string {

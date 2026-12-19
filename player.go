@@ -173,6 +173,8 @@ func (a *app) startCurrent() {
 	a.buffering.Set(true)
 	a.errMsg.Set("")
 	a.wave.Set(nil)
+	// The lyrics splash wears the cover's colour.
+	a.post(func() { go a.loadAccent(gen, coverURL(song)) })
 	a.position.Set(0)
 	a.seekFrac.Set(0)
 	a.duration.Set(float64(song.Duration))

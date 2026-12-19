@@ -90,6 +90,10 @@ type app struct {
 	searchDiscTab *ui.Signal[int]
 	libraryTab    *ui.Signal[int]
 
+	// Lyrics splash mode and the cover colour it wears.
+	lyricsMode *ui.Signal[bool]
+	accent     *ui.Signal[[3]uint8]
+
 	// Waveform bars of the playing song, decoded off the UI thread.
 	wave      *ui.Signal[[]float32]
 	waveMu    sync.Mutex
@@ -186,6 +190,9 @@ func newApp(svc musicService, st *stateStore) *app {
 		searchFilter:  ui.NewSignal(""),
 		searchDiscTab: ui.NewSignal(0),
 		libraryTab:    ui.NewSignal(0),
+
+		lyricsMode: ui.NewSignal(false),
+		accent:     ui.NewSignal([3]uint8{92, 80, 70}),
 
 		wave:      ui.NewSignalFunc([]float32(nil), slices.Equal),
 		waveCache: map[string][]float32{},

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"image"
+	"image/color"
 	"runtime"
 	"strings"
 	"testing"
@@ -519,5 +521,61 @@ func TestSearchFilterChips(t *testing.T) {
 	settle(tt)
 	if !tt.HasText("Only Album") || tt.HasText("Only Song") {
 		t.Errorf("filter Album failed, texts %q", tt.Texts())
+	}
+}
+
+func TestDominantColor(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 12, 12))
+	for y := 0; y < 12; y++ {
+		for x := 0; x < 12; x++ {
+			img.Set(x, y, color.RGBA{200, 60, 40, 255})
+		}
+	}
+	got := dominantColor(img)
+	if got[0] < 195 || got[0] > 205 || got[1] < 25 || got[1] > 45 || got[2] < 5 || got[2] > 20 {
+		t.Errorf("dominantColor = %v, want a saturated version of [200 60 40]", got)
+	}
+	// Near-black artwork is lifted so white text still reads on it.
+	dark := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 8; x++ {
+			dark.Set(x, y, color.RGBA{20, 10, 30, 255})
+		}
+	}
+	c := dominantColor(dark)
+	if c[0] < 30 && c[1] < 30 && c[2] < 30 {
+		t.Errorf("dark colour not lifted: %v", c)
+	}
+}
+
+func TestLyricsSplash(t *testing.T) {
+	f := &fakeService{lyrics: Lyrics{
+		Synced: true,
+		Source: "Test",
+		Lines:  []LyricLine{{Index: 0, TimeMs: 0, Text: "Hello lyric"}},
+	}}
+	a := testApp(f, settings{})
+	a.current.Set(Song{VideoID: "vid1", Title: "Test Song", Artists: "Test Singer"})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+	if tt.HasText("Hello lyric") {
+		t.Fatalf("lyrics splash visible before opening")
+	}
+	a.splashOpen()
+	settle(tt)
+	for _, want := range []string{"Test Song", "Test Singer", "Hello lyric", "Lirik • Test"} {
+		if !tt.HasText(want) {
+			t.Errorf("splash missing %q, texts %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Tutup lirik"); err != nil {
+		t.Fatalf("click Tutup lirik: %v", err)
+	}
+	settle(tt)
+	if tt.HasText("Hello lyric") {
+		t.Errorf("splash still open after closing, texts %q", tt.Texts())
+	}
+	if errs := tt.Untracked(); len(errs) > 0 {
+		t.Errorf("untracked signal reads at %v", errs)
 	}
 }
