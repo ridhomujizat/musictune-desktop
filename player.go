@@ -1,0 +1,477 @@
+package main
+
+import (
+	"context"
+	"math"
+	"math/rand/v2"
+	"time"
+
+	"github.com/egoist/mygo/audio"
+	_ "github.com/egoist/mygo/audio/aac"
+	_ "github.com/egoist/mygo/audio/mp4"
+)
+
+// playSong plays one song as a queue of its own.
+func (a *app) playSong(s Song) {
+	if s.VideoID == "" {
+		return
+	}
+	a.playList([]Song{s}, 0)
+}
+
+// playFromContext plays a registered play list from index.
+func (a *app) playFromContext(ctxID string, index int) {
+	songs := a.context(ctxID)
+	if len(songs) == 0 {
+		return
+	}
+	a.playList(songs, index)
+}
+
+// playList replaces the queue with songs and starts playing songs[index].
+func (a *app) playList(songs []Song, index int) {
+	if len(songs) == 0 {
+		return
+	}
+	if index < 0 || index >= len(songs) {
+		index = 0
+	}
+	items := make([]QueueItem, len(songs))
+	for i, s := range songs {
+		items[i] = QueueItem{ID: int(a.nextQueueID.Add(1)), Song: s}
+	}
+	a.queue.Set(items)
+	a.queueIndex.Set(index)
+	a.current.Set(songs[index])
+	a.startCurrent()
+}
+
+// playAt plays the queue entry at index.
+func (a *app) playAt(index int) {
+	q := a.queue.Peek()
+	if index < 0 || index >= len(q) {
+		return
+	}
+	a.queueIndex.Set(index)
+	a.current.Set(q[index].Song)
+	a.startCurrent()
+}
+
+// jumpToQueueItem plays the queue entry with id.
+func (a *app) jumpToQueueItem(id int) {
+	for i, q := range a.queue.Peek() {
+		if q.ID == id {
+			a.playAt(i)
+			return
+		}
+	}
+}
+
+// enqueue appends a song to the end of the queue.
+func (a *app) enqueue(s Song) {
+	if s.VideoID == "" {
+		return
+	}
+	added := s
+	added.ContextID = ""
+	added.Index = 0
+	added.UID = s.VideoID
+	a.queue.Update(func(list []QueueItem) []QueueItem {
+		out := append(append([]QueueItem(nil), list...), QueueItem{ID: int(a.nextQueueID.Add(1)), Song: added})
+		if len(list) == 0 {
+			a.queueIndex.Set(0)
+			a.current.Set(added)
+			a.startCurrent()
+		}
+		return out
+	})
+}
+
+func (a *app) removeQueueItem(id int) {
+	idx := -1
+	a.queue.Update(func(list []QueueItem) []QueueItem {
+		out := make([]QueueItem, 0, len(list))
+		for i, q := range list {
+			if q.ID == id {
+				idx = i
+				continue
+			}
+			out = append(out, q)
+		}
+		return out
+	})
+	if idx < 0 {
+		return
+	}
+	cur := a.queueIndex.Peek()
+	q := a.queue.Peek()
+	switch {
+	case len(q) == 0:
+		a.stopPlayback()
+		a.queueIndex.Set(-1)
+		a.current.Set(Song{})
+	case idx < cur:
+		a.queueIndex.Set(cur - 1)
+	case idx == cur:
+		// The playing entry was removed: play the one that took its place.
+		if cur >= len(q) {
+			a.queueIndex.Set(len(q) - 1)
+			a.startCurrent()
+		} else {
+			a.queueIndex.Set(cur)
+			a.startCurrent()
+		}
+	}
+}
+
+func (a *app) clearQueue() {
+	a.stopPlayback()
+	a.queue.Set(nil)
+	a.queueIndex.Set(-1)
+	a.current.Set(Song{})
+}
+
+// stopPlayback stops whatever is playing.
+func (a *app) stopPlayback() {
+	a.playGen.Add(1)
+	a.stopPlayer()
+	a.playing.Set(false)
+	a.buffering.Set(false)
+	a.position.Set(0)
+	a.seekFrac.Set(0)
+	a.duration.Set(0)
+}
+
+func (a *app) stopPlayer() {
+	a.mu.Lock()
+	pl := a.pl
+	rr := a.reader
+	a.pl = nil
+	a.reader = nil
+	a.mu.Unlock()
+	if pl != nil {
+		pl.Stop()
+		pl.Close()
+	}
+	if rr != nil {
+		rr.Close()
+	}
+}
+
+// startCurrent resolves and starts the current song's stream in the
+// background.
+func (a *app) startCurrent() {
+	song := a.current.Peek()
+	if song.VideoID == "" {
+		return
+	}
+	gen := a.playGen.Add(1)
+	a.stopPlayer()
+	a.playing.Set(false)
+	a.buffering.Set(true)
+	a.errMsg.Set("")
+	a.position.Set(0)
+	a.seekFrac.Set(0)
+	a.duration.Set(float64(song.Duration))
+	a.mu.Lock()
+	a.durSec = float64(song.Duration)
+	a.mu.Unlock()
+	vol := a.volume.Peek()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		info, err := a.svc.Stream(ctx, song.VideoID)
+		if err != nil {
+			a.playFailed(gen, err)
+			return
+		}
+		rr, err := newRangeReader(ctx, info)
+		if err != nil {
+			a.playFailed(gen, err)
+			return
+		}
+		pl, err := audio.OpenStream(rr)
+		if err != nil {
+			_ = rr.Close()
+			a.playFailed(gen, err)
+			return
+		}
+		pl.SetVolume(vol)
+		if a.playGen.Load() != gen {
+			pl.Close()
+			_ = rr.Close()
+			return
+		}
+		dsec := pl.Duration().Seconds()
+		if dsec <= 0 {
+			dsec = float64(song.Duration)
+		}
+		a.mu.Lock()
+		if a.playGen.Load() != gen {
+			a.mu.Unlock()
+			pl.Close()
+			_ = rr.Close()
+			return
+		}
+		a.pl = pl
+		a.reader = rr
+		a.durSec = dsec
+		a.mu.Unlock()
+		pl.OnEnd(func() {
+			a.post(func() {
+				if a.playGen.Load() == gen {
+					a.onTrackEnded()
+				}
+			})
+		})
+		a.post(func() {
+			if a.playGen.Load() != gen {
+				return
+			}
+			a.duration.Set(dsec)
+			a.buffering.Set(false)
+			a.playing.Set(true)
+		})
+		pl.Play()
+	}()
+}
+
+func (a *app) playFailed(gen int64, err error) {
+	a.post(func() {
+		if a.playGen.Load() != gen {
+			return
+		}
+		a.buffering.Set(false)
+		a.playing.Set(false)
+		a.errMsg.Set(err.Error())
+	})
+}
+
+// onTrackEnded advances the queue when a song finishes on its own.
+func (a *app) onTrackEnded() {
+	rep := a.repeat.Peek()
+	if rep == "one" {
+		a.restartCurrent()
+		return
+	}
+	q := a.queue.Peek()
+	if len(q) == 0 {
+		return
+	}
+	idx := a.queueIndex.Peek()
+	if a.shuffle.Peek() {
+		if len(q) > 1 {
+			n := idx
+			for n == idx {
+				n = rand.IntN(len(q))
+			}
+			a.playAt(n)
+			return
+		}
+		if rep == "all" {
+			a.restartCurrent()
+			return
+		}
+		a.playing.Set(false)
+		return
+	}
+	if idx+1 < len(q) {
+		a.playAt(idx + 1)
+		return
+	}
+	if rep == "all" {
+		a.playAt(0)
+		return
+	}
+	a.playing.Set(false)
+}
+
+func (a *app) restartCurrent() {
+	a.mu.Lock()
+	pl := a.pl
+	a.mu.Unlock()
+	if pl != nil {
+		pl.Seek(0)
+		pl.Play()
+		a.position.Set(0)
+		a.seekFrac.Set(0)
+		a.playing.Set(true)
+		return
+	}
+	a.startCurrent()
+}
+
+// togglePlay pauses or resumes, or starts the current song when stopped.
+func (a *app) togglePlay() {
+	if a.current.Peek().VideoID == "" {
+		return
+	}
+	a.mu.Lock()
+	pl := a.pl
+	a.mu.Unlock()
+	if pl == nil {
+		a.startCurrent()
+		return
+	}
+	if pl.Playing() {
+		pl.Pause()
+		a.playing.Set(false)
+		return
+	}
+	if a.errMsg.Peek() != "" {
+		a.startCurrent()
+		return
+	}
+	pl.Play()
+	a.playing.Set(true)
+}
+
+// next plays the next queue entry, wrapping at the end.
+func (a *app) next() {
+	q := a.queue.Peek()
+	if len(q) == 0 {
+		return
+	}
+	idx := a.queueIndex.Peek()
+	if a.shuffle.Peek() && len(q) > 1 {
+		n := idx
+		for n == idx {
+			n = rand.IntN(len(q))
+		}
+		a.playAt(n)
+		return
+	}
+	if idx+1 < len(q) {
+		a.playAt(idx + 1)
+		return
+	}
+	a.playAt(0)
+}
+
+// prev restarts the song when past 3 seconds, otherwise goes back one.
+func (a *app) prev() {
+	if a.position.Peek() > 3 {
+		a.seekTo(0)
+		return
+	}
+	q := a.queue.Peek()
+	if len(q) == 0 {
+		return
+	}
+	idx := a.queueIndex.Peek()
+	if idx > 0 {
+		a.playAt(idx - 1)
+		return
+	}
+	a.playAt(len(q) - 1)
+}
+
+// seekTo moves playback to seconds.
+func (a *app) seekTo(sec float64) {
+	a.mu.Lock()
+	pl := a.pl
+	dur := a.durSec
+	a.mu.Unlock()
+	if sec < 0 {
+		sec = 0
+	}
+	if dur > 0 && sec > dur {
+		sec = dur
+	}
+	if pl != nil {
+		pl.Seek(time.Duration(sec * float64(time.Second)))
+	}
+	a.position.Set(sec)
+	if dur > 0 {
+		a.seekFrac.Set(sec / dur)
+	}
+}
+
+// seekFraction seeks to a fraction of the song, for the progress slider.
+func (a *app) seekFraction(frac float64) {
+	frac = math.Min(1, math.Max(0, frac))
+	a.mu.Lock()
+	dur := a.durSec
+	a.mu.Unlock()
+	if dur <= 0 {
+		return
+	}
+	a.seekTo(frac * dur)
+}
+
+func (a *app) setSeeking(on bool) {
+	a.seeking.Store(on)
+}
+
+func (a *app) isSeeking() bool {
+	return a.seeking.Load()
+}
+
+// applyVolume sets the volume on the live player.
+func (a *app) applyVolume(v float64) {
+	v = math.Min(1, math.Max(0, v))
+	a.mu.Lock()
+	pl := a.pl
+	a.mu.Unlock()
+	if pl != nil {
+		pl.SetVolume(v)
+	}
+}
+
+func (a *app) toggleShuffle() {
+	a.shuffle.Update(func(b bool) bool { return !b })
+	a.persist()
+}
+
+// cycleRepeat switches repeat off → all → one → off.
+func (a *app) cycleRepeat() {
+	a.repeat.Update(func(r string) string {
+		switch r {
+		case "all":
+			return "one"
+		case "one":
+			return "off"
+		default:
+			return "all"
+		}
+	})
+	a.persist()
+}
+
+// startTicker keeps the position, duration and playing signals in step
+// with the audio player.
+func (a *app) startTicker() {
+	go func() {
+		t := time.NewTicker(200 * time.Millisecond)
+		defer t.Stop()
+		for range t.C {
+			a.tick()
+		}
+	}()
+}
+
+func (a *app) tick() {
+	a.mu.Lock()
+	pl := a.pl
+	dur := a.durSec
+	a.mu.Unlock()
+	if pl == nil {
+		return
+	}
+	pos := pl.Position().Seconds()
+	playing := pl.Playing()
+	frac := 0.0
+	if dur > 0 {
+		frac = math.Min(1, math.Max(0, pos/dur))
+	}
+	seeking := a.isSeeking()
+	a.post(func() {
+		a.position.Set(pos)
+		if !seeking {
+			a.seekFrac.Set(frac)
+		}
+		if !a.buffering.Peek() && a.playing.Peek() != playing {
+			a.playing.Set(playing)
+		}
+	})
+}
