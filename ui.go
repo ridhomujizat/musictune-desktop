@@ -54,7 +54,7 @@ func (a *app) view() {
 
 func (a *app) sidebar() {
 	ui.Column().Style(sidebarCol).Children(func() {
-		ui.Text("Archive Tune").Style(s.FontSize(19), s.FontWeight(s.Bold), s.PaddingX(6), s.PaddingY(10))
+		ui.Text("Musictune Desktop").Style(s.FontSize(19), s.FontWeight(s.Bold), s.PaddingX(6), s.PaddingY(10))
 		a.navItem("Beranda", route{Page: "home"})
 		a.navItem("Cari", route{Page: "search"})
 		a.navItem("Disukai", route{Page: "favorites"})
@@ -378,7 +378,7 @@ func (a *app) settingsPage() {
 				ui.Divider()
 				ui.Column().Style(s.Gap(6)).Children(func() {
 					ui.Text("Tentang").Style(s.FontSize(18), s.FontWeight(s.Bold))
-					ui.Text("Archive Tune Desktop — port desktop ArchiveTune (Android) dengan MyGo. Pemutar YouTube Music dengan beranda, pencarian, antrean, lirik, dan lagu disukai.").
+					ui.Text("Musictune Desktop — port desktop ArchiveTune (Android) dengan MyGo. Pemutar YouTube Music dengan beranda, pencarian, antrean, lirik, dan lagu disukai.").
 						Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.MaxWidth(560))
 				})
 			})

@@ -1,4 +1,4 @@
-# Archive Tune Desktop
+# Musictune Desktop
 
 Port desktop dari [ArchiveTune](https://github.com/rukamori/ArchiveTune) (klien YouTube Music Android)
 memakai [MyGo](https://mygo.run/) — native UI Go (`package ui`), tanpa webview.

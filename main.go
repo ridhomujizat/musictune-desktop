@@ -14,7 +14,7 @@ func main() {
 		it := NewInnerTube()
 		a := newApp(it, st)
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Archive Tune",
+			Title:     "Musictune Desktop",
 			Width:     1280,
 			Height:    820,
 			MinWidth:  960,
