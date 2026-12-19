@@ -19,7 +19,6 @@ import (
 // and a dark floating player pill with a waveform at the bottom.
 
 var (
-	colBackdrop  = s.Hex("#c7bbb0")
 	colCard      = s.Hex("#fbfaf8")
 	colSide      = s.Hex("#403c39")
 	colSideText  = s.Hex("#d9d2ca")
@@ -83,11 +82,8 @@ var (
 
 // view makes the window's interface. It runs once, as the window opens.
 func (a *app) view() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colBackdrop),
-		ui.GradientFill(ui.LinearGradient{From: s.Hex("#d3c8bd"), To: s.Hex("#bcb0a4"), Angle: 180}),
-		s.Padding(14, 14, 0, 14),
-	).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Radius(22), s.Overflow(s.Clip), s.Background(colCard)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colCard)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			a.sidebar()
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(colCard)).Children(func() {
 				a.topBar()
@@ -95,7 +91,8 @@ func (a *app) view() {
 			})
 			a.nowPlayingPanel()
 		})
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.PaddingY(10), s.PaddingX(26)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(8, 26, 12, 26),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Hex("#ece7e1"))).Children(func() {
 			a.playerBar()
 		})
 	})
@@ -106,7 +103,7 @@ func (a *app) view() {
 func (a *app) sidebar() {
 	bar := ui.Current().TitleBar()
 	ui.Column().Style(s.Width(186), s.Height(s.Fill), s.MinHeight(0), s.Background(colSide),
-		s.PaddingLeft(14), s.PaddingRight(14), s.PaddingBottom(12),
+		s.PaddingLeft(16), s.PaddingRight(14), s.PaddingBottom(12),
 		s.PaddingTop(func() float32 { return bar.Get().Bottom + 4 }),
 		s.Gap(2)).Children(func() {
 		// The strip under the traffic lights drags the window.
@@ -838,7 +835,7 @@ func (a *app) emptyView(msg string) {
 // ---- Right panel: Now Playing / queue / lyrics ----
 
 func (a *app) nowPlayingPanel() {
-	ui.Column().Style(s.Width(282), s.Height(s.Fill), s.MinHeight(0), s.Padding(10, 4, 14, 14)).Children(func() {
+	ui.Column().Style(s.Width(282), s.Height(s.Fill), s.MinHeight(0), s.Padding(12, 2, 14, 12)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Radius(18), s.Background(colPanel), s.Padding(12), s.Gap(10)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text(func() string {

@@ -24,7 +24,7 @@ func main() {
 			// The view draws the title bar itself, so the traffic lights sit
 			// inside the dark sidebar like the design.
 			TitleBarStyle:        mygo.TitleBarHiddenInset,
-			TrafficLightPosition: &mygo.Point{X: 30, Y: 27},
+			TrafficLightPosition: &mygo.Point{X: 22, Y: 24},
 			// The window shows the interface MyGo draws, not a web page.
 			Content: ui.View(a.view),
 		})
