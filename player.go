@@ -76,15 +76,16 @@ func (a *app) enqueue(s Song) {
 	added.ContextID = ""
 	added.Index = 0
 	added.UID = s.VideoID
+	wasEmpty := false
 	a.queue.Update(func(list []QueueItem) []QueueItem {
-		out := append(append([]QueueItem(nil), list...), QueueItem{ID: int(a.nextQueueID.Add(1)), Song: added})
-		if len(list) == 0 {
-			a.queueIndex.Set(0)
-			a.current.Set(added)
-			a.startCurrent()
-		}
-		return out
+		wasEmpty = len(list) == 0
+		return append(append([]QueueItem(nil), list...), QueueItem{ID: int(a.nextQueueID.Add(1)), Song: added})
 	})
+	if wasEmpty {
+		a.queueIndex.Set(0)
+		a.current.Set(added)
+		a.startCurrent()
+	}
 }
 
 func (a *app) removeQueueItem(id int) {
@@ -113,13 +114,11 @@ func (a *app) removeQueueItem(id int) {
 	case idx < cur:
 		a.queueIndex.Set(cur - 1)
 	case idx == cur:
-		// The playing entry was removed: play the one that took its place.
+		// The playing entry was removed: switch to the one that took its place.
 		if cur >= len(q) {
-			a.queueIndex.Set(len(q) - 1)
-			a.startCurrent()
+			a.playAt(len(q) - 1)
 		} else {
-			a.queueIndex.Set(cur)
-			a.startCurrent()
+			a.playAt(cur)
 		}
 	}
 }
@@ -147,9 +146,14 @@ func (a *app) stopPlayer() {
 	a.mu.Lock()
 	pl := a.pl
 	rr := a.reader
+	cancel := a.playCancel
 	a.pl = nil
 	a.reader = nil
+	a.playCancel = nil
 	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	if pl != nil {
 		pl.Stop()
 		pl.Close()
@@ -199,21 +203,32 @@ func (a *app) startCurrentFrom(sec float64) {
 	a.duration.Set(durInit)
 	a.mu.Lock()
 	a.durSec = durInit
+	playCtx, playCancel := context.WithCancel(context.Background())
+	a.playCancel = playCancel
 	a.mu.Unlock()
 	vol := a.volume.Peek()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(playCtx, 45*time.Second)
 		defer cancel()
 		info, err := a.svc.Stream(ctx, song.VideoID)
+		if a.playGen.Load() != gen {
+			return
+		}
 		if err != nil {
 			a.playFailed(gen, err)
 			return
 		}
 		// Draw the real waveform from the audio while it loads.
 		if !resuming {
-			go a.computeWaveform(gen, song.VideoID, info)
+			go a.computeWaveform(playCtx, gen, song.VideoID, info)
 		}
 		rr, err := newRangeReader(ctx, info)
+		if a.playGen.Load() != gen {
+			if rr != nil {
+				_ = rr.Close()
+			}
+			return
+		}
 		if err != nil {
 			a.playFailed(gen, err)
 			return
@@ -357,6 +372,7 @@ func (a *app) togglePlay() {
 	}
 	a.mu.Lock()
 	pl := a.pl
+	dur := a.durSec
 	a.mu.Unlock()
 	if pl == nil {
 		a.startCurrent()
@@ -370,6 +386,11 @@ func (a *app) togglePlay() {
 	if a.errMsg.Peek() != "" {
 		a.startCurrent()
 		return
+	}
+	if dur > 0 && pl.Position().Seconds() >= dur-0.5 {
+		pl.Seek(0)
+		a.position.Set(0)
+		a.seekFrac.Set(0)
 	}
 	pl.Play()
 	a.playing.Set(true)

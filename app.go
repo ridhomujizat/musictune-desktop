@@ -104,11 +104,12 @@ type app struct {
 	waveCache map[string][]float32
 
 	// Playback engine, guarded by mu.
-	mu      sync.Mutex
-	pl      *audio.Player
-	reader  *rangeReader
-	playGen atomic.Int64
-	durSec  float64
+	mu         sync.Mutex
+	pl         *audio.Player
+	reader     *rangeReader
+	playCancel context.CancelFunc
+	playGen    atomic.Int64
+	durSec     float64
 	// prematureResumes counts how many times the current track has been
 	// picked up after its stream broke off mid-song.
 	prematureResumes int
@@ -126,7 +127,8 @@ type app struct {
 	bmpCache sync.Map
 
 	// History of routes for the back button. The main thread only.
-	history []route
+	history   []route
+	canGoBack *ui.Signal[bool]
 
 	// The Google sign-in window, while open. The main thread only.
 	loginWin     *mygo.Window
@@ -204,7 +206,8 @@ func newApp(svc musicService, st *stateStore) *app {
 		wave:      ui.NewSignalFunc([]float32(nil), slices.Equal),
 		waveCache: map[string][]float32{},
 
-		contexts: map[string][]Song{},
+		contexts:  map[string][]Song{},
+		canGoBack: ui.NewSignal(false),
 	}
 	if it, ok := svc.(*InnerTube); ok {
 		a.it = it
@@ -248,17 +251,20 @@ func (a *app) persist() {
 func (a *app) navigate(r route) {
 	if cur := a.route.Peek(); cur != r {
 		a.history = append(a.history, cur)
+		a.canGoBack.Set(len(a.history) > 0)
 	}
 	a.route.Set(r)
 }
 
 func (a *app) goBack() {
 	if len(a.history) == 0 {
+		a.canGoBack.Set(false)
 		a.route.Set(route{Page: "home"})
 		return
 	}
 	last := a.history[len(a.history)-1]
 	a.history = a.history[:len(a.history)-1]
+	a.canGoBack.Set(len(a.history) > 0)
 	a.route.Set(last)
 }
 

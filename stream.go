@@ -22,6 +22,8 @@ type rangeReader struct {
 	size     int64
 	pos      int64
 	chunkLen int64
+	ctx      context.Context
+	cancel   context.CancelFunc
 
 	mu       sync.Mutex
 	chunks   map[int64][]byte
@@ -52,26 +54,32 @@ func newRangeReader(ctx context.Context, info StreamInfo) (*rangeReader, error) 
 	if tag := parseClientTag(info.URL); tag == "ANDROID_VR" || strings.HasPrefix(tag, "TVHTML5_SIMPLY") {
 		chunk = 512 << 10
 	}
+	rctx, cancel := context.WithCancel(context.Background())
 	r := &rangeReader{
 		url:      info.URL,
 		info:     info,
 		client:   &http.Client{Timeout: 60 * time.Second},
 		chunkLen: chunk,
+		ctx:      rctx,
+		cancel:   cancel,
 		chunks:   map[int64][]byte{},
 		inflight: map[int64]*chunkFetch{},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	setMediaHeaders(req, info)
 	req.Header.Set("Range", "bytes=0-0")
 	resp, err := r.client.Do(req)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusPartialContent {
+		cancel()
 		if resp.StatusCode == http.StatusOK {
 			return nil, fmt.Errorf("stream tidak mendukung byte range")
 		}
@@ -81,6 +89,7 @@ func newRangeReader(ctx context.Context, info StreamInfo) (*rangeReader, error) 
 	cr := resp.Header.Get("Content-Range")
 	slash := strings.LastIndex(cr, "/")
 	if slash < 0 {
+		cancel()
 		return nil, fmt.Errorf("stream tanpa Content-Range")
 	}
 	total, err := strconv.ParseInt(cr[slash+1:], 10, 64)
@@ -88,6 +97,7 @@ func newRangeReader(ctx context.Context, info StreamInfo) (*rangeReader, error) 
 		if info.Size > 0 {
 			total = info.Size
 		} else {
+			cancel()
 			return nil, fmt.Errorf("ukuran stream tidak diketahui")
 		}
 	}
@@ -100,10 +110,13 @@ func (r *rangeReader) chunkCount() int64 {
 }
 
 func (r *rangeReader) fetchChunk(ctx context.Context, idx int64) ([]byte, error) {
+	r.mu.Lock()
+	size := r.size
+	r.mu.Unlock()
 	from := idx * r.chunkLen
 	to := from + r.chunkLen - 1
-	if to >= r.size {
-		to = r.size - 1
+	if to >= size {
+		to = size - 1
 	}
 	want := to - from + 1
 	var lastErr error
@@ -184,13 +197,11 @@ func (r *rangeReader) fetchChunkOnce(ctx context.Context, from, to int64) ([]byt
 			if a != from || z != a+int64(len(b))-1 || total < z+1 {
 				return nil, fmt.Errorf("stream Content-Range tidak cocok: %s (minta %d-%d)", cr, from, to)
 			}
-			if total != r.size {
-				r.mu.Lock()
-				if total > 0 {
-					r.size = total
-				}
-				r.mu.Unlock()
+			r.mu.Lock()
+			if total > 0 && total != r.size {
+				r.size = total
 			}
+			r.mu.Unlock()
 			return b, nil
 		}
 	}
@@ -199,6 +210,10 @@ func (r *rangeReader) fetchChunkOnce(ctx context.Context, from, to int64) ([]byt
 
 func (r *rangeReader) chunk(ctx context.Context, idx int64) ([]byte, error) {
 	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return nil, context.Canceled
+	}
 	if b, ok := r.chunks[idx]; ok {
 		r.mu.Unlock()
 		return b, nil
@@ -220,8 +235,15 @@ func (r *rangeReader) chunk(ctx context.Context, idx int64) ([]byte, error) {
 
 	r.mu.Lock()
 	call.b, call.err = b, err
-	if err == nil {
+	if err == nil && !r.closed {
 		r.chunks[idx] = b
+		if len(r.chunks) > 16 {
+			for k := range r.chunks {
+				if k < idx-2 || k > idx+4 {
+					delete(r.chunks, k)
+				}
+			}
+		}
 	}
 	if r.inflight[idx] == call {
 		delete(r.inflight, idx)
@@ -244,9 +266,9 @@ func (r *rangeReader) chunk(ctx context.Context, idx int64) ([]byte, error) {
 	r.mu.Unlock()
 	if prefetch {
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			pctx, cancel := context.WithTimeout(r.ctx, 45*time.Second)
 			defer cancel()
-			_, _ = r.chunk(ctx, next)
+			_, _ = r.chunk(pctx, next)
 		}()
 	}
 	return b, nil
@@ -254,13 +276,16 @@ func (r *rangeReader) chunk(ctx context.Context, idx int64) ([]byte, error) {
 
 func (r *rangeReader) Read(p []byte) (int, error) {
 	r.mu.Lock()
-	pos, size := r.pos, r.size
+	closed, pos, size := r.closed, r.pos, r.size
 	r.mu.Unlock()
+	if closed {
+		return 0, io.EOF
+	}
 	if pos >= size {
 		return 0, io.EOF
 	}
 	idx := pos / r.chunkLen
-	b, err := r.chunk(context.Background(), idx)
+	b, err := r.chunk(r.ctx, idx)
 	if err != nil {
 		return 0, err
 	}
@@ -301,12 +326,15 @@ func (r *rangeReader) Seek(offset int64, whence int) (int64, error) {
 	return abs, nil
 }
 
-// Close releases the chunks kept in memory. The reader stays seekable
-// afterwards; closed only stops prefetching.
+// Close cancels in-flight range fetches and releases cached chunks.
 func (r *rangeReader) Close() error {
 	r.mu.Lock()
 	r.closed = true
 	r.chunks = map[int64][]byte{}
+	cancel := r.cancel
 	r.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	return nil
 }

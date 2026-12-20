@@ -13,6 +13,7 @@ import (
 func (a *app) marqueeLine(content func() string, txt s.Attr, fade s.Color) ui.Element {
 	var clip, label, left ui.Element
 	move := ui.NewAnimated(0, ui.Animation{})
+	ui.OnCleanup(move.Stop)
 	var want string
 	ui.Effect(func() { want = content() })
 	var lastText string

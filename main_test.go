@@ -3,13 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -736,7 +740,9 @@ func TestMarqueeScrollsLongTitle(t *testing.T) {
 		tt.Frame()
 	}
 	r2, _ := tt.Find(title)
-	if !(r2.X < r1.X-1) {
+	// The marquee alternates left and right continuously; after settle()
+	// it may already be on either leg.
+	if math.Abs(float64(r2.X-r1.X)) <= 1 {
 		t.Errorf("long title did not glide: x %v -> %v", r1.X, r2.X)
 	}
 	if errs := tt.Untracked(); len(errs) > 0 {
@@ -791,5 +797,133 @@ func TestLyricsSplash(t *testing.T) {
 	}
 	if errs := tt.Untracked(); len(errs) > 0 {
 		t.Errorf("untracked signal reads at %v", errs)
+	}
+}
+
+func TestRemoveCurrentQueueItemUpdatesSong(t *testing.T) {
+	f := &fakeService{}
+	a := testApp(f, settings{})
+	s1 := Song{VideoID: "v1", Title: "Song One", Artists: "A1"}
+	s2 := Song{VideoID: "v2", Title: "Song Two", Artists: "A2"}
+	a.queue.Set([]QueueItem{{ID: 1, Song: s1}, {ID: 2, Song: s2}})
+	a.queueIndex.Set(0)
+	a.current.Set(s1)
+
+	a.removeQueueItem(1)
+	if a.current.Peek().VideoID != "v2" {
+		t.Fatalf("current song after removing playing item = %q, want v2", a.current.Peek().VideoID)
+	}
+	if a.queueIndex.Peek() != 0 {
+		t.Fatalf("queueIndex = %d, want 0", a.queueIndex.Peek())
+	}
+	a.stopPlayback()
+}
+
+func TestEnqueueUpdatesCurrentAndQueue(t *testing.T) {
+	f := &fakeService{}
+	a := testApp(f, settings{})
+	s1 := Song{VideoID: "v1", Title: "First", Artists: "A1"}
+	s2 := Song{VideoID: "v2", Title: "Second", Artists: "A2"}
+	a.enqueue(s1)
+	if len(a.queue.Peek()) != 1 || a.current.Peek().VideoID != "v1" || a.queueIndex.Peek() != 0 {
+		t.Fatalf("after first enqueue: q=%d cur=%q idx=%d", len(a.queue.Peek()), a.current.Peek().VideoID, a.queueIndex.Peek())
+	}
+	a.enqueue(s2)
+	if len(a.queue.Peek()) != 2 || a.current.Peek().VideoID != "v1" {
+		t.Fatalf("after second enqueue: q=%d cur=%q", len(a.queue.Peek()), a.current.Peek().VideoID)
+	}
+	a.stopPlayback()
+}
+
+func TestRangeReaderCloseCancelsInflight(t *testing.T) {
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Header.Get("Range") == "bytes=0-0" {
+			w.Header().Set("Content-Range", "bytes 0-0/2048")
+			w.WriteHeader(http.StatusPartialContent)
+			w.Write([]byte{1})
+			return
+		}
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-req.Context().Done()
+	}))
+	defer srv.Close()
+	rr, err := newRangeReader(context.Background(), StreamInfo{URL: srv.URL, Size: 2048})
+	if err != nil {
+		t.Fatalf("newRangeReader: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := rr.Read(make([]byte, 1024))
+		done <- err
+	}()
+	<-started
+	rr.Close()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatalf("expected read error after Close")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("Read did not abort after Close")
+	}
+}
+
+func TestSplashActiveLyricLargerThanInactive(t *testing.T) {
+	f := &fakeService{lyrics: Lyrics{
+		Synced: true,
+		Source: "Test",
+		Lines: []LyricLine{
+			{Index: 0, TimeMs: 0, Text: "Line active"},
+			{Index: 1, TimeMs: 10000, Text: "Line inactive"},
+		},
+	}}
+	a := testApp(f, settings{})
+	a.current.Set(Song{VideoID: "vid1", Title: "Test Song", Artists: "Test Singer", Duration: 120})
+	a.position.Set(1.0)
+	a.splashOpen()
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+	rActive, ok1 := tt.Find("Line active")
+	rInactive, ok2 := tt.Find("Line inactive")
+	if !ok1 || !ok2 {
+		t.Fatalf("missing lyric lines ok1=%v ok2=%v texts=%q", ok1, ok2, tt.Texts())
+	}
+	if !(rActive.H > rInactive.H) {
+		t.Errorf("active lyric height %v should be larger than inactive %v", rActive.H, rInactive.H)
+	}
+}
+
+func TestSessionReachedMusic(t *testing.T) {
+	stored := func(u string) []byte {
+		b := make([]byte, 4, 4+len(u))
+		binary.LittleEndian.PutUint32(b, uint32(len(u)))
+		return append(b, u...)
+	}
+	signin := stored("https://accounts.google.com/v3/signin/identifier?continue=https://music.youtube.com/&service=youtube")
+	if sessionReachedMusic(append([]byte("SNSS\x03\x00"), signin...)) {
+		t.Fatal("URL inside ?continue= must not count as reaching YouTube Music")
+	}
+	done := append(append([]byte("SNSS"), signin...), stored("https://music.youtube.com/")...)
+	if !sessionReachedMusic(done) {
+		t.Fatal("stored music.youtube.com navigation not detected")
+	}
+	dir := t.TempDir()
+	sess := filepath.Join(dir, "Default", "Sessions")
+	if err := os.MkdirAll(sess, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if signInFinished(dir) {
+		t.Fatal("empty profile reported finished")
+	}
+	if err := os.WriteFile(filepath.Join(sess, "Session_1"), done, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !signInFinished(dir) {
+		t.Fatal("profile with music.youtube.com session not detected")
 	}
 }

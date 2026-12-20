@@ -19,7 +19,10 @@ const rmsRangeDB = 16
 // loudness over time into waveBars bar heights, so the waveform follows the
 // music. The result is cached per video and published only if the track is
 // still the current one when the decode finishes.
-func (a *app) computeWaveform(gen int64, videoID string, info StreamInfo) {
+func (a *app) computeWaveform(parent context.Context, gen int64, videoID string, info StreamInfo) {
+	if parent.Err() != nil {
+		return
+	}
 	a.waveMu.Lock()
 	cached, ok := a.waveCache[videoID]
 	a.waveMu.Unlock()
@@ -32,13 +35,17 @@ func (a *app) computeWaveform(gen int64, videoID string, info StreamInfo) {
 		return
 	}
 
-	heights := a.decodeWaveform(videoID, info)
-	if len(heights) == 0 {
+	heights := a.decodeWaveform(parent, videoID, info)
+	if len(heights) == 0 && parent.Err() == nil && a.playGen.Load() == gen {
 		// A stream URL can refuse a second reader; try once more.
-		time.Sleep(time.Second)
-		heights = a.decodeWaveform(videoID, info)
+		select {
+		case <-parent.Done():
+			return
+		case <-time.After(time.Second):
+		}
+		heights = a.decodeWaveform(parent, videoID, info)
 	}
-	if len(heights) == 0 {
+	if len(heights) == 0 || parent.Err() != nil {
 		return
 	}
 	a.waveMu.Lock()
@@ -55,13 +62,15 @@ func (a *app) computeWaveform(gen int64, videoID string, info StreamInfo) {
 }
 
 // decodeWaveform reads the whole stream and returns waveBars heights.
-func (a *app) decodeWaveform(videoID string, info StreamInfo) []float32 {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+func (a *app) decodeWaveform(parent context.Context, videoID string, info StreamInfo) []float32 {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
 	rr, err := newRangeReader(ctx, info)
 	if err != nil {
 		return nil
 	}
+	stop := context.AfterFunc(ctx, func() { _ = rr.Close() })
+	defer stop()
 	defer rr.Close()
 	d, _, err := audio.NewDecoder(rr)
 	if err != nil {

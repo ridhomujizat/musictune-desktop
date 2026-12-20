@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -13,9 +14,19 @@ import (
 // navPill is the pill button used for category chips, speed dial
 // shortcuts and library tabs; navPillActive marks the selected one.
 var (
-	navPill = s.Of(s.PaddingX(14), s.PaddingY(8), s.Radius(14), s.Background(colPanel), s.BorderWidth(0),
-		s.TextColor(colInk), s.FontSize(12), s.FontWeight(s.Medium), s.Hover(s.Background(colHoverRow)))
-	navPillActive = s.Of(s.Background(colInk), s.TextColor(s.Hex("#fffdf9")), s.Hover(s.Background(s.Hex("#39332d"))))
+	navPill = s.Of(
+		s.PaddingX(14), s.PaddingY(8), s.Radius(14), s.Background(colCard),
+		s.BorderWidth(1), s.BorderColor(colEdge),
+		s.TextColor(colInk), s.FontSize(12), s.FontWeight(s.Medium),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut},
+			Colors: true, Shadow: true}),
+		s.Hover(s.Background(colHoverRow), s.BorderColor(colEdgeStrong)),
+	)
+	navPillActive = s.Of(
+		s.Background(colInk), s.TextColor(s.Hex("#fffdf9")), s.BorderColor(colInk),
+		s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(23, 20, 17, 0.16)}),
+		s.Hover(s.Background(s.Hex("#2e2923")), s.BorderColor(s.Hex("#2e2923"))),
+	)
 )
 
 // homeChipsRow is the row of category chips that filter the home feed.
@@ -35,7 +46,7 @@ func (a *app) chipPill(c Chip) {
 		s.When(func() bool { return a.homeChip.Get().Title == c.Title }, navPillActive))
 }
 
-// homeSpeedDial is the row of shortcuts above the home feed.
+// homeSpeedDial is the row of quick discovery shortcuts on the home page.
 func (a *app) homeSpeedDial() {
 	items := []struct {
 		label string
@@ -48,11 +59,13 @@ func (a *app) homeSpeedDial() {
 		{"New releases", iconMusic, func() { a.navigate(route{Page: "browse", ID: "FEmusic_new_releases"}) }},
 		{"Statistik", iconStats, func() { a.navigate(route{Page: "stats"}) }},
 	}
-	ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		for _, it := range items {
 			it := it
-			ui.Button("").OnClick(it.goTo).Style(navPill, s.Gap(8), s.Align(s.Center)).Label(it.label).Children(func() {
-				ui.Icon(it.icon).Style(s.Width(15), s.Height(15))
+			ui.Button("").OnClick(it.goTo).Style(navPill, s.Gap(8), s.Align(s.Center),
+				s.Background(colSoft), s.BorderColor(s.Transparent),
+				s.Hover(s.Background(colCard), s.BorderColor(colEdge))).Label(it.label).Children(func() {
+				ui.Icon(it.icon).Style(s.Width(14), s.Height(14), s.TextColor(colInkSub))
 				ui.Text(it.label).Style(s.NoWrap(true))
 			})
 		}
@@ -71,8 +84,7 @@ func isExploreShortcut(nb NavButton) bool {
 	return false
 }
 
-// explorePage is the desktop version of ArchiveTune's Explore screen: the
-// shortcut buttons, the Moods & genres buttons and the discovery shelves.
+// explorePage is the desktop version of ArchiveTune's Explore screen.
 func (a *app) explorePage() {
 	explore := ui.NewAsync(func() bool { return a.loggedIn.Get() }, func(ctx context.Context, _ bool) (ExplorePage, error) {
 		return a.fetchExplore(ctx)
@@ -83,7 +95,10 @@ func (a *app) explorePage() {
 				ui.Loading(func() { a.loadingView("Memuat explore…") }, func() {
 					a.scrollArea("explore", func() {
 						ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(26)).Children(func() {
-							ui.Text("Explore").Style(s.FontSize(24), s.FontWeight(s.Bold), s.TextColor(colInk))
+							ui.Column().Style(s.Gap(4)).Children(func() {
+								ui.Text("Explore").Style(pageTitle)
+								ui.Text("Temukan rilis baru, tangga lagu, dan suasana hati.").Style(mutedOnCard)
+							})
 							a.exploreDiscovery(explore)
 						})
 					}).Style(s.Grow(1), s.Width(s.Fill))
@@ -112,7 +127,7 @@ func (a *app) exploreDiscovery(explore *ui.Async[ExplorePage]) {
 		shortcuts, _ := splitExploreNav(explore.Get().Moods)
 		return len(shortcuts) > 0
 	}, func() {
-		ui.Row().Style(s.Gap(10), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 			ui.For(func() []NavButton {
 				shortcuts, _ := splitExploreNav(explore.Get().Moods)
 				return shortcuts
@@ -142,7 +157,7 @@ func (a *app) exploreDiscovery(explore *ui.Async[ExplorePage]) {
 	})
 }
 
-// moodsPage lists every Moods & genres button.
+// moodsPage lists every Moods & genres button grouped in calm sections.
 func (a *app) moodsPage() {
 	groups := ui.NewAsync(func() bool { return a.loggedIn.Get() }, func(ctx context.Context, _ bool) ([]NavGroup, error) {
 		return a.fetchMoodsGenres(ctx)
@@ -153,10 +168,14 @@ func (a *app) moodsPage() {
 				ui.Loading(func() { a.loadingView("Memuat moods & genres…") }, func() {
 					a.scrollArea("moods", func() {
 						ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(26)).Children(func() {
-							ui.Text("Moods & genres").Style(s.FontSize(24), s.FontWeight(s.Bold), s.TextColor(colInk))
+							ui.Column().Style(s.Gap(4)).Children(func() {
+								ui.Text("Moods & genres").Style(pageTitle)
+								ui.Text("Pilih nuansa musik sesuai suasana hatimu.").Style(mutedOnCard)
+							})
 							ui.For(func() []NavGroup { return groups.Get() }, func(g NavGroup) string { return g.Title },
 								func(g NavGroup) {
-									ui.Column().Style(s.Gap(12)).Children(func() {
+									ui.Column().Style(s.Gap(12), s.Padding(18), s.Radius(20), s.Background(colCard),
+										s.BorderWidth(1), s.BorderColor(colEdge)).Children(func() {
 										if g.Title != "" {
 											ui.Text(g.Title).Style(sectionTitle)
 										}
@@ -185,8 +204,7 @@ var libraryTabs = []struct{ label, kind string }{
 	{"Podcast", "podcasts"},
 }
 
-// libraryPage shows the signed-in account's library, one collection per
-// tab, like ArchiveTune's Library filters.
+// libraryPage shows the signed-in account's library, one collection per tab.
 func (a *app) libraryPage() {
 	rows := ui.NewAsync(func() string {
 		return fmt.Sprintf("%v|%d", a.loggedIn.Get(), a.libraryTab.Get())
@@ -203,17 +221,24 @@ func (a *app) libraryPage() {
 		return a.fetchLibrary(ctx, libraryTabs[idx].kind)
 	})
 	ui.Column().Style(pageRoot).Children(func() {
-		ui.Row().Style(s.Padding(12, 28, 10, 28), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			for i, tab := range libraryTabs {
-				idx := i
-				ui.Button(tab.label).OnClick(func() { a.libraryTab.Set(idx) }).Style(navPill,
-					s.When(func() bool { return a.libraryTab.Get() == idx }, navPillActive))
-			}
+		ui.Column().Style(s.Padding(12, 28, 12, 28), s.Gap(12)).Children(func() {
+			ui.Text("Library").Style(pageTitle)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				for i, tab := range libraryTabs {
+					idx := i
+					ui.Button(tab.label).OnClick(func() { a.libraryTab.Set(idx) }).Style(navPill,
+						s.When(func() bool { return a.libraryTab.Get() == idx }, navPillActive))
+				}
+			})
 		})
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Show(func() bool { return !a.loggedIn.Get() }, func() {
 				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(36), s.Align(s.Center),
 					s.Justify(s.Center), s.Gap(12)).Children(func() {
+					ui.Box().Style(s.Width(56), s.Height(56), s.Radius(18), s.Background(colSoft),
+						s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Icon(iconLibrary).Style(s.Width(24), s.Height(24), s.TextColor(colInkMute))
+					})
 					ui.Text("Masuk dengan akun Google untuk melihat playlist, lagu, album, dan artis di library-mu.").
 						Style(s.FontSize(13), s.TextColor(colInkMute), s.MaxWidth(420), s.TextAlign(s.Center))
 					ui.Button("Masuk").OnClick(func() { a.navigate(route{Page: "settings"}) }).Style(darkBtn)
@@ -225,7 +250,7 @@ func (a *app) libraryPage() {
 							a.emptyView("Belum ada apa-apa di koleksi ini.")
 						}, func() {
 							a.scrollArea("library", func() {
-								ui.Column().Style(s.Padding(0, 20, 112, 20), s.Gap(4)).Children(func() {
+								ui.Column().Style(s.Padding(0, 22, 112, 22), s.Gap(4)).Children(func() {
 									ui.For(func() []RowItem { return rows.Get() }, func(r RowItem) string { return r.UID },
 										func(r RowItem) {
 											a.resultRow(r)
@@ -310,11 +335,13 @@ func (a *app) statsSummary() (plays, songs, artists int, seconds int) {
 func (a *app) statsPage() {
 	ui.Column().Style(pageRoot).Children(func() {
 		a.scrollArea("stats", func() {
-			ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(24), s.MaxWidth(760)).Children(func() {
-				ui.Text("Statistik").Style(s.FontSize(24), s.FontWeight(s.Bold), s.TextColor(colInk))
+			ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(24), s.MaxWidth(780)).Children(func() {
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.Text("Statistik").Style(pageTitle)
+					ui.Text("Ringkasan kebiasaan mendengarkanmu.").Style(mutedOnCard)
+				})
 				ui.Show(func() bool { return len(a.stats.Get()) == 0 }, func() {
-					ui.Text("Belum ada riwayat putar. Putar lagu dulu untuk melihat statistikmu.").
-						Style(s.FontSize(13), s.TextColor(colInkMute))
+					a.emptyView("Belum ada riwayat putar. Putar lagu dulu untuk melihat statistikmu.")
 				}, func() {
 					ui.Row().Style(s.Gap(12), s.Wrap(true)).Children(func() {
 						a.statCard("Total putar", func() string {
@@ -334,29 +361,33 @@ func (a *app) statsPage() {
 							return fmtDuration(float64(seconds))
 						})
 					})
-					ui.Column().Style(s.Gap(8)).Children(func() {
-						ui.Text("Lagu paling sering diputar").Style(sectionTitle)
+					ui.Column().Style(s.Gap(8), s.Padding(16), s.Radius(20), s.Background(colCard),
+						s.BorderWidth(1), s.BorderColor(colEdge)).Children(func() {
+						ui.Text("Lagu paling sering diputar").Style(sectionTitle, s.PaddingX(6), s.PaddingBottom(4))
 						ui.For(func() []PlayStat { return a.topPlayStats(8) }, func(st PlayStat) string { return st.VideoID },
 							func(st PlayStat) {
-								ui.Row().Style(s.Width(s.Fill), s.Padding(10), s.Gap(12), s.Align(s.Center),
+								ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10, 8, 10), s.Gap(12), s.Align(s.Center),
 									s.Radius(12), s.Hover(s.Background(colHoverRow))).Children(func() {
-									a.cover(songThumb(st.VideoID), 40, 40, 8)
+									a.cover(songThumb(st.VideoID), 42, 42, 10)
 									ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 										ui.Text(st.Title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInk), s.SingleLine(true))
 										ui.Text(st.Artists).Style(s.FontSize(11), s.TextColor(colInkMute), s.SingleLine(true))
 									})
-									ui.Text(fmt.Sprintf("%d×", st.Count)).Style(s.FontSize(12), s.TextColor(colInkMute))
+									ui.Text(fmt.Sprintf("%d×", st.Count)).Style(s.FontSize(12), s.FontWeight(s.Semibold),
+										s.TextColor(colInkSub), s.PaddingX(10), s.PaddingY(4), s.Radius(10), s.Background(colSoft))
 								})
 							})
 					})
-					ui.Column().Style(s.Gap(8)).Children(func() {
-						ui.Text("Artis paling sering diputar").Style(sectionTitle)
+					ui.Column().Style(s.Gap(8), s.Padding(16), s.Radius(20), s.Background(colCard),
+						s.BorderWidth(1), s.BorderColor(colEdge)).Children(func() {
+						ui.Text("Artis paling sering diputar").Style(sectionTitle, s.PaddingX(6), s.PaddingBottom(4))
 						ui.For(func() []artistCount { return a.topArtistStats(8) }, func(ac artistCount) string { return ac.Artists },
 							func(ac artistCount) {
-								ui.Row().Style(s.Width(s.Fill), s.Padding(10), s.Gap(12), s.Align(s.Center),
+								ui.Row().Style(s.Width(s.Fill), s.Padding(10, 12, 10, 12), s.Gap(12), s.Align(s.Center),
 									s.Radius(12), s.Hover(s.Background(colHoverRow))).Children(func() {
 									ui.Text(ac.Artists).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInk), s.Grow(1), s.SingleLine(true))
-									ui.Text(fmt.Sprintf("%d×", ac.Count)).Style(s.FontSize(12), s.TextColor(colInkMute))
+									ui.Text(fmt.Sprintf("%d×", ac.Count)).Style(s.FontSize(12), s.FontWeight(s.Semibold),
+										s.TextColor(colInkSub), s.PaddingX(10), s.PaddingY(4), s.Radius(10), s.Background(colSoft))
 								})
 							})
 					})
@@ -367,8 +398,11 @@ func (a *app) statsPage() {
 }
 
 func (a *app) statCard(label string, value func() string) {
-	ui.Column().Style(s.Padding(16), s.Radius(16), s.Background(colPanel), s.Gap(4), s.MinWidth(150)).Children(func() {
-		ui.Text(value).Style(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(colInk))
-		ui.Text(label).Style(s.FontSize(12), s.TextColor(colInkMute))
+	ui.Column().Style(s.Grow(1), s.Padding(18), s.Radius(18), s.Background(colCard),
+		s.BorderWidth(1), s.BorderColor(colEdge),
+		s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(23, 20, 17, 0.04)}),
+		s.Gap(4), s.MinWidth(150)).Children(func() {
+		ui.Text(value).Style(s.FontSize(26), s.FontWeight(s.Bold), s.TextColor(colInk))
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(colInkMute))
 	})
 }

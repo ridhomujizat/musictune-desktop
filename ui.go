@@ -15,81 +15,111 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// A warm paper design: a white content column with a soft "Now Playing"
-// panel on the right and a dark floating player pill with a waveform over
-// the content.
+// A refined warm editorial design: soft alabaster canvas, crisp elevated
+// cards, a warm parchment Now Playing panel on the right, and a deep
+// espresso floating player pill with a vinyl-gold waveform.
 
 var (
-	colCard      = s.Hex("#fefefd")
-	colInk       = s.Hex("#1b1815")
-	colInkMute   = s.Hex("#8b837a")
-	colPanel     = s.Hex("#eeeeee")
-	colPanelRow  = s.Hex("#f6f5f4")
-	colPanelHov  = s.Hex("#e4e2e0")
-	colAccent    = s.Hex("#ecd24a")
-	colAccentInk = s.Hex("#231d08")
-	colBar       = s.Hex("#57514f")
-	colBarText   = s.Hex("#f3efea")
-	colBarMute   = s.Hex("#bdb4ae")
-	colBarHover  = s.Hex("#6b6563")
-	colBarIdle   = s.Hex("#7c7572")
-	colHoverRow  = s.Hex("#f2efea")
-	colDanger    = s.Hex("#b3402c")
-	heroFrom     = s.Hex("#8a3d10")
-	heroTo       = s.Hex("#b96c35")
-	heroInk      = s.Hex("#fff8f1")
-	heroSoft     = s.Hex("#f0d9c6")
-	heroKick     = s.Hex("#f3d5bd")
+	colCanvas     = s.Hex("#f8f6f2")
+	colCard       = s.Hex("#ffffff")
+	colSoft       = s.Hex("#efebe4")
+	colInk        = s.Hex("#171411")
+	colInkSub     = s.Hex("#564f46")
+	colInkMute    = s.Hex("#7f776d")
+	colEdge       = s.RGBA(23, 20, 17, 0.08)
+	colEdgeStrong = s.RGBA(23, 20, 17, 0.14)
+	colPanel      = s.Hex("#efebe4")
+	colPanelRow   = s.Hex("#f6f3ee")
+	colPanelHov   = s.Hex("#e6e1d9")
+	colAccent     = s.Hex("#e8c547")
+	colAccentHi   = s.Hex("#f2d363")
+	colAccentInk  = s.Hex("#1e1806")
+	colBar        = s.Hex("#1e1b18")
+	colBarEdge    = s.RGBA(255, 255, 255, 0.10)
+	colBarText    = s.Hex("#f6f2ec")
+	colBarMute    = s.Hex("#a8a097")
+	colBarHover   = s.RGBA(255, 255, 255, 0.12)
+	colBarIdle    = s.RGBA(255, 255, 255, 0.22)
+	colHoverRow   = s.Hex("#f1ede6")
+	colActiveRow  = s.RGBA(232, 197, 71, 0.14)
+	colDanger     = s.Hex("#b83d2a")
+	heroFrom      = s.Hex("#1f1611")
+	heroMid       = s.Hex("#6d3414")
+	heroTo        = s.Hex("#b4652f")
+	heroInk       = s.Hex("#fffaf4")
+	heroSoft      = s.RGBA(255, 245, 234, 0.78)
+	heroKick      = s.Hex("#f3cf9c")
 )
 
 var (
-	bodyText    = s.Of(s.FontSize(13), s.TextColor(colInk))
-	mutedOnCard = s.Of(s.FontSize(12), s.TextColor(colInkMute))
-	pageRoot    = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+	bodyText     = s.Of(s.FontSize(13), s.TextColor(colInk))
+	mutedOnCard  = s.Of(s.FontSize(12), s.TextColor(colInkMute))
+	pageRoot     = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+	pageTitle    = s.Of(s.FontSize(26), s.FontWeight(s.Bold), s.TextColor(colInk))
+	sectionTitle = s.Of(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(colInk))
 
-	topTextBtn = s.Of(s.PaddingX(10), s.PaddingY(6), s.Radius(8), s.Background(s.Transparent),
-		s.BorderWidth(0), s.TextColor(colInkMute), s.FontSize(12), s.Hover(s.Background(colHoverRow)))
-	topTextActive = s.Of(s.TextColor(colInk), s.FontWeight(s.Semibold))
-	topIconBtn    = s.Of(s.Width(32), s.Height(32), s.Padding(0), s.Radius(16), s.Background(s.Transparent),
-		s.BorderWidth(0), s.TextColor(colInkMute), s.FontSize(13), s.Align(s.Center), s.Justify(s.Center),
-		s.Hover(s.Background(colHoverRow)))
-	seeAllBtn = s.Of(s.PaddingX(8), s.PaddingY(4), s.Radius(8), s.Background(s.Transparent),
-		s.BorderWidth(0), s.TextColor(colInkMute), s.FontSize(11), s.Hover(s.Background(colHoverRow)))
+	topTextBtn = s.Of(s.PaddingX(12), s.PaddingY(6), s.Radius(9), s.Background(s.Transparent),
+		s.BorderWidth(0), s.TextColor(colInkMute), s.FontSize(12), s.FontWeight(s.Medium),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+			Colors: true, Shadow: true}),
+		s.Hover(s.TextColor(colInk)))
+	topTextActive = s.Of(s.Background(colCard), s.TextColor(colInk), s.FontWeight(s.Semibold),
+		s.Shadow(s.BoxShadow{Y: 1, Blur: 4, Color: s.RGBA(23, 20, 17, 0.08)}))
+	topIconBtn = s.Of(s.Width(32), s.Height(32), s.Padding(0), s.Radius(16), s.Background(s.Transparent),
+		s.BorderWidth(0), s.TextColor(colInkSub), s.FontSize(13), s.Align(s.Center), s.Justify(s.Center),
+		s.Hover(s.Background(colSoft), s.TextColor(colInk)))
+	topIconActive = s.Of(s.Background(colCard), s.TextColor(colInk),
+		s.Shadow(s.BoxShadow{Y: 1, Blur: 4, Color: s.RGBA(23, 20, 17, 0.08)}))
+	seeAllBtn = s.Of(s.PaddingX(10), s.PaddingY(5), s.Radius(9), s.Background(s.Transparent),
+		s.BorderWidth(0), s.TextColor(colInkMute), s.FontSize(11), s.FontWeight(s.Semibold),
+		s.Hover(s.Background(colSoft), s.TextColor(colInk)))
 	rowIconBtn = s.Of(s.Width(30), s.Height(30), s.Padding(0), s.Radius(15), s.Background(s.Transparent),
 		s.BorderWidth(0), s.TextColor(colInkMute), s.FontSize(13), s.Align(s.Center), s.Justify(s.Center),
-		s.Hover(s.Background(colHoverRow)))
+		s.Hover(s.Background(colSoft), s.TextColor(colInk)))
 	smallIconBtn = s.Of(s.Width(26), s.Height(26), s.Padding(0), s.Radius(13), s.Background(s.Transparent),
 		s.BorderWidth(0), s.TextColor(colInkMute), s.FontSize(11), s.Align(s.Center), s.Justify(s.Center),
-		s.Hover(s.Background(colHoverRow)))
+		s.Hover(s.Background(colSoft), s.TextColor(colInk)))
 
-	darkBtn = s.Of(s.PaddingX(16), s.PaddingY(8), s.Radius(10), s.Background(colInk),
+	darkBtn = s.Of(s.PaddingX(16), s.PaddingY(9), s.Radius(12), s.Background(colInk),
 		s.TextColor(s.Hex("#fffdf9")), s.BorderWidth(0), s.FontSize(12), s.FontWeight(s.Semibold),
-		s.Gap(6), s.Align(s.Center), s.Hover(s.Background(s.Hex("#39332d"))))
-	plainBtn = s.Of(s.PaddingX(12), s.PaddingY(7), s.Radius(9), s.Background(s.Transparent),
-		s.BorderWidth(1), s.BorderColor(s.Hex("#d8d2ca")), s.TextColor(colInk), s.FontSize(12),
+		s.Gap(6), s.Align(s.Center),
+		s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(23, 20, 17, 0.14)}),
+		s.Hover(s.Background(s.Hex("#2e2923"))))
+	plainBtn = s.Of(s.PaddingX(13), s.PaddingY(8), s.Radius(11), s.Background(colCard),
+		s.BorderWidth(1), s.BorderColor(colEdgeStrong), s.TextColor(colInk), s.FontSize(12), s.FontWeight(s.Medium),
 		s.Gap(6), s.Align(s.Center), s.Hover(s.Background(colHoverRow)))
-	sectionTitle = s.Of(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(colInk))
 
-	barIconBtn = s.Of(s.Width(30), s.Height(30), s.Padding(0), s.Radius(15), s.Background(s.Transparent),
+	barIconBtn = s.Of(s.Width(32), s.Height(32), s.Padding(0), s.Radius(16), s.Background(s.Transparent),
 		s.BorderWidth(0), s.TextColor(colBarText), s.FontSize(13), s.Align(s.Center), s.Justify(s.Center),
 		s.Hover(s.Background(colBarHover)))
-	barPlayBtn = s.Of(s.Width(34), s.Height(34), s.Padding(0), s.Radius(17), s.Background(colAccent),
+	barPlayBtn = s.Of(s.Width(36), s.Height(36), s.Padding(0), s.Radius(18), s.Background(colAccent),
 		s.TextColor(colAccentInk), s.BorderWidth(0), s.FontSize(13), s.FontWeight(s.Bold),
-		s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Hex("#f5df6a"))))
+		s.Align(s.Center), s.Justify(s.Center),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+			Colors: true, Pose: true}),
+		s.Hover(s.Background(colAccentHi), s.Scale(1.05)))
+	cardLift = s.Of(
+		s.Width(140), s.Gap(10), s.Padding(8), s.Radius(16), s.Cursor(s.CursorPointer),
+		s.Background(s.Transparent),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut},
+			Colors: true, Shadow: true, Pose: true}),
+		s.Hover(s.Background(colCard), s.Y(-3),
+			s.Shadow(s.BoxShadow{Y: 8, Blur: 20, Color: s.RGBA(23, 20, 17, 0.08)})),
+	)
 )
 
 // view makes the window's interface. It runs once, as the window opens.
 func (a *app) view() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colCard)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colCanvas)).Children(func() {
 		a.topBar()
-		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Gap(4), s.Align(s.Stretch)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Gap(2), s.Align(s.Stretch)).Children(func() {
 			a.pages()
 			a.nowPlayingPanel()
 		})
 		// The player pill floats over the content, and only shows once a
 		// song is selected.
 		ui.Show(func() bool { return a.current.Get().VideoID != "" }, func() {
-			ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(14), s.Justify(s.Center),
+			ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(16), s.Justify(s.Center),
 				s.PaddingX(24), s.ZIndex(2),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Pose: true}),
 				s.Enter(s.Opacity(0), s.Y(26)), s.Exit(s.Opacity(0), s.Y(26))).Children(func() {
@@ -106,45 +136,63 @@ func (a *app) view() {
 // ---- Top bar ----
 
 func (a *app) topBar() {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(14, 26, 10, 84), s.Gap(4), s.Align(s.Center),
-		s.Background(colCard), s.ZIndex(1)).Children(func() {
-		ui.Row().Style(s.Grow(1), s.Height(28), s.Align(s.Center), s.MinWidth(0)).DragWindow().Children(func() {
-			ui.Text(func() string { return a.breadcrumb() }).Style(s.FontSize(12), s.TextColor(colInkMute), s.SingleLine(true))
+	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 22, 10, 84), s.Gap(8), s.Align(s.Center),
+		s.Background(colCanvas), s.ZIndex(1)).Children(func() {
+		ui.Show(func() bool { return a.canGoBack.Get() }, func() {
+			ui.Button("").OnClick(a.goBack).Style(topIconBtn).Label("Kembali").Tooltip("Kembali").Children(func() {
+				ui.Icon(iconBack).Style(s.Width(16), s.Height(16))
+			})
 		})
-		ui.Button("").OnClick(func() { a.navigate(route{Page: "search"}) }).Style(topIconBtn).Label("Buka pencarian").
-			Tooltip("Cari").Children(func() {
-			ui.Icon(iconSearch).Style(s.Width(17), s.Height(17))
+		ui.Row().Style(s.Grow(1), s.Height(30), s.Gap(8), s.Align(s.Center), s.MinWidth(0)).DragWindow().Children(func() {
+			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colAccent))
+			ui.Text(func() string { return a.breadcrumb() }).
+				Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(colInkMute), s.SingleLine(true))
 		})
-		ui.Button("New Releases").OnClick(func() {
-			a.homeTab.Set(1)
-			if a.route.Peek().Page != "home" {
-				a.navigate(route{Page: "home"})
-			}
-		}).Style(topTextBtn, s.When(func() bool { return a.route.Get().Page == "home" && a.homeTab.Get() == 1 }, topTextActive))
-		ui.Button("New Feed").OnClick(func() {
-			a.homeTab.Set(0)
-			if a.route.Peek().Page != "home" {
-				a.navigate(route{Page: "home"})
-			}
-		}).Style(topTextBtn, s.When(func() bool { return a.route.Get().Page == "home" && a.homeTab.Get() == 0 }, topTextActive))
-		ui.Button("Shuffle Play").OnClick(a.shufflePlay).Style(topTextBtn)
-		ui.Row().Style(s.Width(6))
-		ui.Button("").OnClick(func() { a.navigate(route{Page: "explore"}) }).Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "explore" },
-			s.Background(colPanel))).Label("Explore").Tooltip("Explore").Children(func() {
-			ui.Icon(iconCompass).Style(s.Width(17), s.Height(17))
+		// Primary feed segmented switcher.
+		ui.Row().Style(s.Padding(3), s.Gap(2), s.Radius(12), s.Background(colSoft), s.Align(s.Center)).Children(func() {
+			ui.Button("New Feed").OnClick(func() {
+				a.homeTab.Set(0)
+				if a.route.Peek().Page != "home" {
+					a.navigate(route{Page: "home"})
+				}
+			}).Style(topTextBtn, s.When(func() bool { return a.route.Get().Page == "home" && a.homeTab.Get() == 0 }, topTextActive))
+			ui.Button("New Releases").OnClick(func() {
+				a.homeTab.Set(1)
+				if a.route.Peek().Page != "home" {
+					a.navigate(route{Page: "home"})
+				}
+			}).Style(topTextBtn, s.When(func() bool { return a.route.Get().Page == "home" && a.homeTab.Get() == 1 }, topTextActive))
 		})
-		ui.Button("").OnClick(func() { a.navigate(route{Page: "library"}) }).Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "library" },
-			s.Background(colPanel))).Label("Library").Tooltip("Library").Children(func() {
-			ui.Icon(iconLibrary).Style(s.Width(17), s.Height(17))
+		ui.Button("Shuffle Play").OnClick(a.shufflePlay).Style(s.Of(
+			s.PaddingX(11), s.PaddingY(7), s.Radius(11), s.Background(colSoft), s.BorderWidth(0),
+			s.TextColor(colInk), s.FontSize(11), s.FontWeight(s.Semibold), s.Gap(5), s.Align(s.Center),
+			s.Hover(s.Background(colPanelHov)),
+		))
+		ui.Row().Style(s.Width(4))
+		ui.Button("").OnClick(func() { a.navigate(route{Page: "search"}) }).
+			Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "search" }, topIconActive)).
+			Label("Buka pencarian").Tooltip("Cari").Children(func() {
+			ui.Icon(iconSearch).Style(s.Width(16), s.Height(16))
 		})
-		ui.Button("").OnClick(func() { a.navigate(route{Page: "settings"}) }).Style(topIconBtn).Label("Buka pengaturan").
-			Tooltip("Pengaturan").Children(func() {
-			ui.Icon(iconSettings).Style(s.Width(17), s.Height(17))
+		ui.Button("").OnClick(func() { a.navigate(route{Page: "explore"}) }).
+			Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "explore" }, topIconActive)).
+			Label("Explore").Tooltip("Explore").Children(func() {
+			ui.Icon(iconCompass).Style(s.Width(16), s.Height(16))
 		})
-		ui.Button("").OnClick(func() { a.navigate(route{Page: "favorites"}) }).Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "favorites" },
-			s.Background(colPanel))).Label("Lagu disukai").
-			Tooltip("Lagu disukai").Children(func() {
-			ui.Icon(iconHeart).Style(s.Width(17), s.Height(17))
+		ui.Button("").OnClick(func() { a.navigate(route{Page: "library"}) }).
+			Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "library" }, topIconActive)).
+			Label("Library").Tooltip("Library").Children(func() {
+			ui.Icon(iconLibrary).Style(s.Width(16), s.Height(16))
+		})
+		ui.Button("").OnClick(func() { a.navigate(route{Page: "favorites"}) }).
+			Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "favorites" }, topIconActive)).
+			Label("Lagu disukai").Tooltip("Lagu disukai").Children(func() {
+			ui.Icon(iconHeart).Style(s.Width(16), s.Height(16))
+		})
+		ui.Button("").OnClick(func() { a.navigate(route{Page: "settings"}) }).
+			Style(topIconBtn, s.When(func() bool { return a.route.Get().Page == "settings" }, topIconActive)).
+			Label("Buka pengaturan").Tooltip("Pengaturan").Children(func() {
+			ui.Icon(iconSettings).Style(s.Width(16), s.Height(16))
 		})
 		a.headerAvatar()
 	})
@@ -153,14 +201,15 @@ func (a *app) topBar() {
 // headerAvatar shows the signed-in account's Google profile picture, or
 // the initial of its name when there is none.
 func (a *app) headerAvatar() {
-	ui.Row().Style(s.Width(28), s.Height(28), s.Radius(14), s.Background(colPanel), s.Align(s.Center),
-		s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Overflow(s.Clip)).
+	ui.Row().Style(s.Width(30), s.Height(30), s.Radius(15), s.Background(colInk), s.Align(s.Center),
+		s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Overflow(s.Clip),
+		s.BorderWidth(1), s.BorderColor(colEdgeStrong)).
 		OnClick(func() { a.navigate(route{Page: "settings"}) }).Children(func() {
 		ui.Show(func() bool { return a.accountAvatar.Get() != "" }, func() {
-			a.coverOf(func() string { return a.accountAvatar.Get() }, 28, 28, 14)
+			a.coverOf(func() string { return a.accountAvatar.Get() }, 30, 30, 15)
 		}, func() {
 			ui.Text(func() string { return initialOf(a.accountName.Get()) }).
-				Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colInk))
+				Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Hex("#fffdf9")))
 		})
 	})
 }
@@ -350,20 +399,34 @@ func (a *app) heroBanner(home *ui.Async[HomePage]) {
 		_, _, ok := heroPick(home.Get())
 		return ok
 	}, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(200), s.Radius(18), s.Overflow(s.Clip),
-			s.Padding(28, 28, 24, 28), s.Gap(18), s.Align(s.Center),
-			s.Background(heroFrom),
-			ui.GradientFill(ui.LinearGradient{From: heroFrom, To: heroTo, Angle: 100}),
-		).Children(func() {
+		banner := ui.Row().Style(s.Width(s.Fill), s.Height(220), s.Radius(24), s.Overflow(s.Clip),
+			s.Padding(28, 32, 28, 32), s.Gap(24), s.Align(s.Center),
+			s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(31, 22, 17, 0.16)}),
+		)
+		banner.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.FillGradient(r, ui.LinearGradient{From: heroFrom, To: heroTo, Angle: 112, Oklab: true}, 24)
+			p.FillRadialGradient(r, ui.RadialGradient{
+				Center: ui.Point{X: 0.85, Y: 0.2},
+				Radius: r.W * 0.48,
+				Stops: []ui.GradientStop{
+					{At: 0, Color: heroMid.Alpha(0.55)},
+					{At: 1, Color: heroFrom.Alpha(0)},
+				},
+				Oklab: true,
+			}, 24)
+		})
+		banner.Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(func() {
 				ui.Text(func() string {
 					it, _, _ := heroPick(home.Get())
 					return heroKicker(it.Kind)
-				}).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(heroKick), s.LetterSpacing(1.2))
+				}).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(heroKick), s.LetterSpacing(1.2),
+					s.PaddingX(10), s.PaddingY(4), s.Radius(10), s.Background(s.RGBA(255, 255, 255, 0.10)),
+					s.AlignSelf(s.Start))
 				ui.Text(func() string {
 					it, _, _ := heroPick(home.Get())
 					return it.Title
-				}).Style(s.FontSize(27), s.FontWeight(s.Bold), s.TextColor(heroInk), s.SingleLine(true))
+				}).Style(s.FontSize(30), s.FontWeight(s.Bold), s.TextColor(heroInk), s.MaxLines(2), s.LineHeight(1.12))
 				ui.Text(func() string {
 					it, sh, _ := heroPick(home.Get())
 					if it.Subtitle != "" {
@@ -371,38 +434,42 @@ func (a *app) heroBanner(home *ui.Async[HomePage]) {
 					}
 					return sh
 				}).Style(s.FontSize(13), s.TextColor(heroSoft), s.MaxLines(2))
-				ui.Row().Style(s.Gap(8), s.PaddingTop(10)).Children(func() {
+				ui.Row().Style(s.Gap(10), s.PaddingTop(8)).Children(func() {
 					ui.Button("").OnClick(func() {
 						if it, _, ok := heroPick(home.Peek()); ok {
 							a.openRow(it)
 						}
-					}).Style(s.Of(s.PaddingX(16), s.PaddingY(8), s.Radius(18), s.Background(s.Hex("#fff8ef")),
-						s.TextColor(s.Hex("#3c2413")), s.BorderWidth(0), s.FontSize(13), s.FontWeight(s.Semibold),
-						s.Gap(7), s.Align(s.Center), s.Hover(s.Background(s.Hex("#fffdf8"))))).
+					}).Style(s.Of(s.PaddingX(18), s.PaddingY(10), s.Radius(20), s.Background(colAccent),
+						s.TextColor(colAccentInk), s.BorderWidth(0), s.FontSize(13), s.FontWeight(s.Bold),
+						s.Gap(7), s.Align(s.Center),
+						s.Shadow(s.BoxShadow{Y: 4, Blur: 14, Color: s.RGBA(0, 0, 0, 0.25)}),
+						s.Hover(s.Background(colAccentHi)))).
 						Label("Putar").Children(func() {
 						ui.Icon(iconPlay).Style(s.Width(12), s.Height(12))
 						ui.Text("Putar").Style(s.NoWrap(true))
 					})
 				})
 			})
-			a.coverOf(func() string {
-				it, _, ok := heroPick(home.Get())
-				if !ok {
-					return ""
-				}
-				return it.Thumbnail
-			}, 164, 164, 16)
+			ui.Box().Style(s.Radius(18), s.Shadow(s.BoxShadow{Y: 12, Blur: 28, Color: s.RGBA(0, 0, 0, 0.36)})).Children(func() {
+				a.coverOf(func() string {
+					it, _, ok := heroPick(home.Get())
+					if !ok {
+						return ""
+					}
+					return it.Thumbnail
+				}, 168, 168, 18)
+			})
 		})
 	})
 }
 
 func (a *app) shelfView(sh Shelf) {
-	ui.Column().Style(s.Gap(16)).Children(func() {
+	ui.Column().Style(s.Gap(12)).Children(func() {
 		ui.Row().Style(s.Align(s.Center)).Children(func() {
 			ui.Text(sh.Title).Style(sectionTitle, s.Grow(1), s.SingleLine(true))
 			ui.Button("See all").OnClick(func() { a.openShelfAll(sh) }).Style(seeAllBtn)
 		})
-		a.scrollRow("shelf:"+sh.UID, s.Of(s.Gap(16), s.PaddingBottom(8), s.Align(s.Start)), func() {
+		a.scrollRow("shelf:"+sh.UID, s.Of(s.Gap(8), s.Padding(4, 2, 12, 2), s.Align(s.Start)), func() {
 			for _, it := range sh.Items {
 				a.card(it)
 			}
@@ -433,16 +500,18 @@ func (a *app) card(it RowItem) {
 	if circle {
 		align = s.Center
 	}
-	ui.Column().Style(s.Width(132), s.Gap(10), s.Align(align), s.Cursor(s.CursorPointer)).OnClick(func() {
+	ui.Column().Style(cardLift, s.Align(align)).OnClick(func() {
 		a.openRow(it)
 	}).Children(func() {
 		if circle {
-			a.cover(it.Thumbnail, 120, 120, 60)
+			ui.Box().Style(s.Radius(62), s.BorderWidth(1), s.BorderColor(colEdge)).Children(func() {
+				a.cover(it.Thumbnail, 124, 124, 62)
+			})
 		} else {
-			a.cover(it.Thumbnail, 132, 132, 14)
+			a.cover(it.Thumbnail, 124, 124, 12)
 		}
-		ui.Column().Style(s.Gap(3), s.Align(align), s.Width(s.Fill)).Children(func() {
-			ui.Text(it.Title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInk),
+		ui.Column().Style(s.Gap(2), s.Align(align), s.Width(s.Fill)).Children(func() {
+			ui.Text(it.Title).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colInk),
 				s.SingleLine(true), s.When(circle, s.TextAlign(s.Center)))
 			ui.Text(it.Subtitle).Style(s.FontSize(11), s.TextColor(colInkMute),
 				s.SingleLine(true), s.When(circle, s.TextAlign(s.Center)))
@@ -464,7 +533,8 @@ func (a *app) recentSection() {
 				ui.Text("Recently played").Style(sectionTitle, s.Grow(1))
 				ui.Button("See all").OnClick(func() { a.navigate(route{Page: "recent"}) }).Style(seeAllBtn)
 			})
-			ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Padding(8), s.Radius(20), s.Background(colCard),
+				s.BorderWidth(1), s.BorderColor(colEdge)).Children(func() {
 				ui.For(func() []Song { return firstN(a.recent.Get(), 5) },
 					func(sc Song) string { return sc.UID }, func(sc Song) { a.songRow(sc) })
 			})
@@ -480,10 +550,13 @@ func (a *app) searchPage() {
 		return a.fetchSearch(ctx, q)
 	})
 	ui.Column().Style(pageRoot).Children(func() {
-		ui.Row().Style(s.Padding(10, 28, 14, 28), s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.TextInput(a.searchDraft).Placeholder("Cari lagu, album, artis…").Search().OnSubmit(a.submitSearch).
-				Style(s.Grow(1), s.MaxWidth(560))
-			ui.Button("Cari sekarang").OnClick(a.submitSearch).Style(darkBtn)
+		ui.Column().Style(s.Padding(12, 28, 12, 28), s.Gap(10)).Children(func() {
+			ui.Text("Cari").Style(pageTitle)
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.TextInput(a.searchDraft).Placeholder("Cari lagu, album, artis…").Search().OnSubmit(a.submitSearch).
+					Style(s.Grow(1), s.MaxWidth(560))
+				ui.Button("Cari sekarang").OnClick(a.submitSearch).Style(darkBtn)
+			})
 		})
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Show(func() bool { return a.searchQuery.Get() != "" }, func() {
@@ -602,13 +675,18 @@ func (a *app) searchSuggestions() []Song {
 }
 
 func (a *app) resultRow(r RowItem) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 10, 10, 10), s.Gap(12), s.Align(s.Center), s.Radius(12),
-		s.Hover(s.Background(colHoverRow))).Children(func() {
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(14), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+	isCurrent := func() bool {
+		return r.Kind == "song" && r.VideoID != "" && a.current.Get().VideoID == r.VideoID
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10, 8, 10), s.Gap(12), s.Align(s.Center), s.Radius(12),
+		s.Hover(s.Background(colHoverRow)),
+		s.When(isCurrent, s.Background(colActiveRow))).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(12), s.Align(s.Center), s.Cursor(s.CursorPointer)).
 			OnClick(func() { a.openRow(r) }).Children(func() {
 			a.cover(r.Thumbnail, 46, 46, 10)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-				ui.Text(r.Title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInk), s.SingleLine(true))
+				ui.Text(r.Title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInk), s.SingleLine(true),
+					s.When(isCurrent, s.FontWeight(s.Bold)))
 				sub := r.Subtitle
 				if r.Kind != "song" {
 					sub = kindLabel(r.Kind) + " • " + sub
@@ -660,29 +738,39 @@ func (a *app) browsePage(r route) {
 			ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 				ui.Loading(func() { a.loadingView("Memuat…") }, func() {
 					a.scrollArea("browse", func() {
-						ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(24)).Children(func() {
-							ui.Row().Style(s.Gap(18), s.Align(s.Center)).Children(func() {
+						ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(22)).Children(func() {
+							ui.Row().Style(s.Gap(22), s.Align(s.Center), s.Padding(22), s.Radius(24),
+								s.Background(colCard), s.BorderWidth(1), s.BorderColor(colEdge),
+								s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: s.RGBA(23, 20, 17, 0.05)})).Children(func() {
 								ui.Show(func() bool { return page.Get().Thumbnail != "" }, func() {
-									a.coverOf(func() string { return page.Get().Thumbnail }, 146, 146, 14)
+									ui.Box().Style(s.Radius(16), s.Shadow(s.BoxShadow{Y: 8, Blur: 20, Color: s.RGBA(23, 20, 17, 0.14)})).Children(func() {
+										a.coverOf(func() string { return page.Get().Thumbnail }, 148, 148, 16)
+									})
 								})
 								ui.Column().Style(s.Gap(6), s.Grow(1), s.MinWidth(0)).Children(func() {
+									ui.Text(kindLabel(a.browseKind(r.ID))).Style(s.FontSize(10), s.FontWeight(s.Bold),
+										s.TextColor(colInkSub), s.LetterSpacing(1.0), s.PaddingX(8), s.PaddingY(3),
+										s.Radius(8), s.Background(colSoft), s.AlignSelf(s.Start))
 									ui.Text(func() string { return page.Get().Title }).
-										Style(s.FontSize(24), s.FontWeight(s.Bold), s.TextColor(colInk), s.SingleLine(true))
+										Style(s.FontSize(26), s.FontWeight(s.Bold), s.TextColor(colInk), s.MaxLines(2))
 									ui.Text(func() string { return page.Get().Subtitle }).
 										Style(s.FontSize(12), s.TextColor(colInkMute))
 									ui.Show(func() bool { return len(page.Get().Songs) > 0 }, func() {
-										ui.Row().Style(s.Gap(8), s.PaddingTop(6)).Children(func() {
+										ui.Row().Style(s.Gap(10), s.PaddingTop(6), s.Align(s.Center)).Children(func() {
 											a.playAllButton(func() {
-												if p := page.Get(); len(p.Songs) > 0 {
+												if p := page.Peek(); len(p.Songs) > 0 {
 													a.playFromContext(p.Songs[0].ContextID, 0)
 												}
 											})
+											ui.Text(func() string { return fmt.Sprintf("%d lagu", len(page.Get().Songs)) }).
+												Style(mutedOnCard)
 										})
 									})
 								})
 							})
 							ui.Show(func() bool { return len(page.Get().Songs) > 0 }, func() {
-								ui.Column().Style(s.Gap(2)).Children(func() {
+								ui.Column().Style(s.Gap(2), s.Padding(8), s.Radius(20), s.Background(colCard),
+									s.BorderWidth(1), s.BorderColor(colEdge)).Children(func() {
 									ui.For(func() []Song { return page.Get().Songs }, func(sc Song) string { return sc.UID }, func(sc Song) {
 										a.songRow(sc)
 									})
@@ -711,9 +799,12 @@ func (a *app) browsePage(r route) {
 func (a *app) favoritesPage() {
 	ui.Column().Style(pageRoot).Children(func() {
 		ui.Show(func() bool { return len(a.favorites.Get()) > 0 }, func() {
-			ui.Row().Style(s.Padding(10, 28, 14, 28), s.Gap(14), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string { return fmt.Sprintf("%d lagu disukai", len(a.favorites.Get())) }).
-					Style(sectionTitle, s.Grow(1))
+			ui.Row().Style(s.Padding(12, 28, 14, 28), s.Gap(14), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+					ui.Text("Favorite Songs").Style(pageTitle)
+					ui.Text(func() string { return fmt.Sprintf("%d lagu disukai", len(a.favorites.Get())) }).
+						Style(mutedOnCard)
+				})
 				a.playAllButton(func() {
 					if songs := a.favorites.Peek(); len(songs) > 0 {
 						a.playList(songs, 0)
@@ -721,9 +812,12 @@ func (a *app) favoritesPage() {
 				})
 			})
 			a.scrollArea("favorites", func() {
-				ui.Column().Style(s.Padding(0, 20, 112, 20), s.Gap(4)).Children(func() {
-					ui.For(a.favorites, func(sc Song) string { return sc.VideoID }, func(sc Song) {
-						a.songRow(sc)
+				ui.Column().Style(s.Padding(0, 28, 112, 28)).Children(func() {
+					ui.Column().Style(s.Gap(2), s.Padding(8), s.Radius(20), s.Background(colCard),
+						s.BorderWidth(1), s.BorderColor(colEdge)).Children(func() {
+						ui.For(a.favorites, func(sc Song) string { return sc.VideoID }, func(sc Song) {
+							a.songRow(sc)
+						})
 					})
 				})
 			}).Style(s.Grow(1), s.Width(s.Fill))
@@ -736,9 +830,12 @@ func (a *app) favoritesPage() {
 func (a *app) recentPage() {
 	ui.Column().Style(pageRoot).Children(func() {
 		ui.Show(func() bool { return len(a.recent.Get()) > 0 }, func() {
-			ui.Row().Style(s.Padding(10, 28, 14, 28), s.Gap(14), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string { return fmt.Sprintf("%d lagu terakhir diputar", len(a.recent.Get())) }).
-					Style(sectionTitle, s.Grow(1))
+			ui.Row().Style(s.Padding(12, 28, 14, 28), s.Gap(14), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+					ui.Text("Recently Played").Style(pageTitle)
+					ui.Text(func() string { return fmt.Sprintf("%d lagu terakhir diputar", len(a.recent.Get())) }).
+						Style(mutedOnCard)
+				})
 				a.playAllButton(func() {
 					if songs := a.recent.Peek(); len(songs) > 0 {
 						a.playList(songs, 0)
@@ -746,9 +843,12 @@ func (a *app) recentPage() {
 				})
 			})
 			a.scrollArea("recent", func() {
-				ui.Column().Style(s.Padding(0, 20, 112, 20), s.Gap(4)).Children(func() {
-					ui.For(a.recent, func(sc Song) string { return sc.VideoID }, func(sc Song) {
-						a.songRow(sc)
+				ui.Column().Style(s.Padding(0, 28, 112, 28)).Children(func() {
+					ui.Column().Style(s.Gap(2), s.Padding(8), s.Radius(20), s.Background(colCard),
+						s.BorderWidth(1), s.BorderColor(colEdge)).Children(func() {
+						ui.For(a.recent, func(sc Song) string { return sc.VideoID }, func(sc Song) {
+							a.songRow(sc)
+						})
 					})
 				})
 			}).Style(s.Grow(1), s.Width(s.Fill))
@@ -761,20 +861,39 @@ func (a *app) recentPage() {
 func (a *app) settingsPage() {
 	ui.Column().Style(pageRoot).Children(func() {
 		a.scrollArea("settings", func() {
-			ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(20), s.MaxWidth(680)).Children(func() {
-				ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(20), s.MaxWidth(700)).Children(func() {
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.Text("Pengaturan").Style(pageTitle)
+					ui.Text("Kelola akun YouTube Music dan informasi aplikasi.").Style(mutedOnCard)
+				})
+				ui.Column().Style(s.Gap(12), s.Padding(20), s.Radius(20), s.Background(colCard),
+					s.BorderWidth(1), s.BorderColor(colEdge),
+					s.Shadow(s.BoxShadow{Y: 2, Blur: 12, Color: s.RGBA(23, 20, 17, 0.04)})).Children(func() {
 					ui.Text("Akun YouTube Music").Style(sectionTitle)
 					ui.Show(func() bool { return a.loggedIn.Get() }, func() {
-						ui.Column().Style(s.Gap(8), s.Padding(14), s.Radius(14), s.Background(colPanel)).Children(func() {
-							ui.Text(func() string { return a.accountName.Get() }).
-								Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colInk))
-							ui.Text(func() string { return a.accountEmail.Get() }).
-								Style(s.FontSize(12), s.TextColor(colInkMute))
+						ui.Column().Style(s.Gap(8), s.Padding(16), s.Radius(14), s.Background(colSoft)).Children(func() {
+							ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+								ui.Row().Style(s.Width(42), s.Height(42), s.Radius(21), s.Background(colInk),
+									s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip)).Children(func() {
+									ui.Show(func() bool { return a.accountAvatar.Get() != "" }, func() {
+										a.coverOf(func() string { return a.accountAvatar.Get() }, 42, 42, 21)
+									}, func() {
+										ui.Text(func() string { return initialOf(a.accountName.Get()) }).
+											Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(s.Hex("#fffdf9")))
+									})
+								})
+								ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+									ui.Text(func() string { return a.accountName.Get() }).
+										Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colInk))
+									ui.Text(func() string { return a.accountEmail.Get() }).
+										Style(s.FontSize(12), s.TextColor(colInkMute))
+								})
+							})
 							ui.Show(func() bool { return a.sessionExpired.Get() }, func() {
 								ui.Text("Sesi Google sudah berakhir atau cookie-nya tidak lagi berlaku. Login ulang supaya beranda, rekomendasi, dan halaman akunmu kembali muncul.").
 									Style(s.FontSize(12), s.TextColor(colDanger), s.MaxWidth(560))
 							})
-							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Row().Style(s.Gap(8), s.Align(s.Center), s.PaddingTop(4)).Children(func() {
 								ui.Show(func() bool { return a.sessionExpired.Get() }, func() {
 									ui.Button("Masuk ulang").OnClick(a.startBrowserLogin).Style(darkBtn)
 								})
@@ -785,7 +904,7 @@ func (a *app) settingsPage() {
 						})
 					}, func() {
 						ui.Column().Style(s.Gap(10)).Children(func() {
-							ui.Text("Login dengan akun Google di browser: login sampai halaman YouTube Music terbuka, lalu tutup window browser itu — app otomatis mengambil sesinya.").
+							ui.Text("Login Google langsung di browser (mendukung passkey, Touch ID & 2FA). Setelah selesai, browser tertutup otomatis dan akun langsung terhubung.").
 								Style(s.FontSize(13), s.TextColor(colInkMute), s.MaxWidth(560))
 							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 								ui.Button("Masuk dengan Google").OnClick(a.startBrowserLogin).Style(darkBtn)
@@ -795,22 +914,22 @@ func (a *app) settingsPage() {
 								})
 							})
 							ui.Show(func() bool { return a.browserWaiting.Get() }, func() {
-								ui.Column().Style(s.Gap(8), s.Padding(14), s.Radius(12), s.Background(colPanel), s.MaxWidth(540)).
+								ui.Column().Style(s.Gap(8), s.Padding(14), s.Radius(14), s.Background(colSoft), s.MaxWidth(540)).
 									Children(func() {
 										ui.Text(func() string { return "Login lewat " + a.browserName.Get() }).
 											Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colInk))
 										ui.Show(func() bool { return a.browserPhase.Get() == "signin" }, func() {
-											ui.Text("Window browser terbuka untuk login Google (passkey dan 2FA didukung). Setelah sampai di halaman YouTube Music, TUTUP window browser tersebut supaya app bisa membaca sesinya.").
+											ui.Text("Selesaikan login Google di window browser yang terbuka — app mendeteksi sesi secara otomatis dan menutup browser setelah berhasil.").
 												Style(s.FontSize(12), s.TextColor(colInkMute), s.MaxWidth(520))
 											ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 												ui.Spinner()
-												ui.Text("Menunggu window browser ditutup…").Style(s.FontSize(12), s.TextColor(colInkMute))
+												ui.Text("Menunggu login selesai…").Style(s.FontSize(12), s.TextColor(colInkMute))
 												ui.Button("Batal").OnClick(a.cancelBrowserLogin).Style(plainBtn)
 											})
 										}, func() {
 											ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 												ui.Spinner()
-												ui.Text("Membaca sesi login dari browser…").Style(s.FontSize(12), s.TextColor(colInkMute))
+												ui.Text("Memverifikasi akun YouTube Music…").Style(s.FontSize(12), s.TextColor(colInkMute))
 												ui.Button("Batal").OnClick(a.cancelBrowserLogin).Style(plainBtn)
 											})
 										})
@@ -823,11 +942,13 @@ func (a *app) settingsPage() {
 						})
 					})
 				})
-				ui.Divider()
-				ui.Column().Style(s.Gap(6)).Children(func() {
+				ui.Column().Style(s.Gap(8), s.Padding(20), s.Radius(20), s.Background(colCard),
+					s.BorderWidth(1), s.BorderColor(colEdge)).Children(func() {
 					ui.Text("Tentang").Style(sectionTitle)
 					ui.Text("Musictune Desktop — port desktop ArchiveTune (Android) dengan MyGo. Pemutar YouTube Music dengan beranda, pencarian, antrean, lirik, dan lagu disukai.").
 						Style(s.FontSize(13), s.TextColor(colInkMute), s.MaxWidth(560))
+					ui.Text("Pintasan: tekan Esc untuk menutup tampilan lirik penuh.").
+						Style(s.FontSize(12), s.TextColor(colInkSub))
 				})
 			})
 		}).Style(s.Grow(1), s.Width(s.Fill))
@@ -837,13 +958,18 @@ func (a *app) settingsPage() {
 // ---- Shared row / image components ----
 
 func (a *app) songRow(sc Song) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 10, 10, 10), s.Gap(12), s.Align(s.Center), s.Radius(12),
-		s.Hover(s.Background(colHoverRow))).Children(func() {
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(14), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+	isCurrent := func() bool {
+		return sc.VideoID != "" && a.current.Get().VideoID == sc.VideoID
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10, 8, 10), s.Gap(12), s.Align(s.Center), s.Radius(12),
+		s.Hover(s.Background(colHoverRow)),
+		s.When(isCurrent, s.Background(colActiveRow))).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(12), s.Align(s.Center), s.Cursor(s.CursorPointer)).
 			OnClick(func() { a.playRowSong(sc) }).Children(func() {
 			a.cover(sc.Thumbnail, 44, 44, 10)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-				ui.Text(sc.Title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInk), s.SingleLine(true))
+				ui.Text(sc.Title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInk), s.SingleLine(true),
+					s.When(isCurrent, s.FontWeight(s.Bold)))
 				ui.Text(sc.Artists).Style(s.FontSize(11), s.TextColor(colInkMute), s.SingleLine(true))
 			})
 		})
@@ -888,8 +1014,10 @@ func (a *app) favButton(sc Song) ui.Element {
 }
 
 func (a *app) favButtonOf(song func() Song) ui.Element {
-	return ui.Button("").OnClick(func() { a.toggleFavorite(song()) }).Style(rowIconBtn).Label("Suka").
-		Tooltip("Suka").Children(func() {
+	return ui.Button("").OnClick(func() { a.toggleFavorite(ui.Untrack(song)) }).
+		Disabled(func() bool { return song().VideoID == "" }).
+		Style(rowIconBtn, s.When(func() bool { return song().VideoID == "" }, s.Opacity(0.35))).
+		Label("Suka").Tooltip("Suka").Children(func() {
 		ui.Show(func() bool { return a.isFavorite(song().VideoID) }, func() {
 			ui.Icon(iconHeartFilled).Style(s.Width(15), s.Height(15), s.TextColor(colInk))
 		}, func() {
@@ -989,7 +1117,13 @@ func (a *app) emptyView(msg string) {
 func (a *app) nowPlayingPanel() {
 	ui.Column().Style(panelCard).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.PaddingX(2)).Children(func() {
-			ui.Text("Now Playing").Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colInk), s.Grow(1))
+			ui.Text("Now Playing").Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(colInk), s.Grow(1))
+			ui.Show(func() bool { return a.current.Get().VideoID != "" }, func() {
+				ui.Button("").OnClick(a.splashOpen).Style(panelIconBtn).
+					Label("Buka lirik penuh").Tooltip("Lirik penuh").Children(func() {
+					ui.Icon(iconExpand).Style(s.Width(14), s.Height(14))
+				})
+			})
 		})
 		ui.Row().Style(panelTabTrack).Children(func() {
 			a.panelTabButton("Antrean", 0)
@@ -1007,10 +1141,11 @@ func (a *app) nowPlayingPanel() {
 
 func (a *app) nowPlayingTab() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Gap(12)).Children(func() {
-		a.coverOf(func() string { return a.current.Get().Thumbnail }, 236, 236, 22).
-			Style(s.AlignSelf(s.Center), s.Cursor(s.CursorPointer)).OnClick(a.splashOpen)
+		ui.Box().Style(panelCoverFrame).OnClick(a.splashOpen).Children(func() {
+			a.coverOf(func() string { return a.current.Get().Thumbnail }, 218, 218, 20)
+		})
 		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3), s.Cursor(s.CursorPointer)).
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Cursor(s.CursorPointer)).
 				OnClick(a.splashOpen).Children(func() {
 				a.marqueeLine(func() string {
 					sc := a.current.Get()
@@ -1018,7 +1153,7 @@ func (a *app) nowPlayingTab() {
 						return "Belum ada lagu"
 					}
 					return sc.Title
-				}, s.Of(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(colInk)), colPanelCard)
+				}, s.Of(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colInk)), colPanelCard)
 				a.marqueeLine(func() string {
 					if msg := a.errMsg.Get(); msg != "" {
 						return msg
@@ -1028,14 +1163,17 @@ func (a *app) nowPlayingTab() {
 						return "Pilih lagu untuk mulai"
 					}
 					return sc.Artists
-				}, s.Of(s.FontSize(13), s.TextColor(colInkMute)), colPanelCard)
+				}, s.Of(s.FontSize(12), s.TextColor(colInkMute)), colPanelCard)
 			})
-			a.favButtonOf(func() Song { return a.current.Peek() })
+			a.favButtonOf(func() Song { return a.current.Get() })
 		})
 		ui.Show(func() bool { return len(a.queue.Get()) == 0 }, func() {
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
-				ui.Icon(iconQueue).Style(s.Width(22), s.Height(22), s.TextColor(colInkMute))
-				ui.Text("Antrean kosong.").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInk))
+				ui.Box().Style(s.Width(44), s.Height(44), s.Radius(14), s.Background(s.RGBA(23, 20, 17, 0.05)),
+					s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Icon(iconQueue).Style(s.Width(20), s.Height(20), s.TextColor(colInkMute))
+				})
+				ui.Text("Antrean kosong.").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colInk))
 				ui.Text("Pilih lagu untuk mulai memutar").Style(s.FontSize(11), s.TextColor(colInkMute))
 			})
 		}, func() {
@@ -1043,19 +1181,31 @@ func (a *app) nowPlayingTab() {
 			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Gap(1)).Children(func() {
-						ui.Text("Up next").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colInk))
-						ui.Text(func() string { return fmt.Sprintf("%d lagu di antrean", len(a.queue.Get())) }).
-							Style(s.FontSize(11), s.TextColor(colInkMute))
+						ui.Text("Up next").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colInk))
+						ui.Text(func() string {
+							rem := len(a.upNext())
+							total := len(a.queue.Get())
+							if rem == total {
+								return fmt.Sprintf("%d lagu di antrean", total)
+							}
+							return fmt.Sprintf("%d lagu berikutnya", rem)
+						}).Style(s.FontSize(11), s.TextColor(colInkMute))
 					})
 					ui.Button("Bersihkan").OnClick(a.clearQueue).Style(panelClearBtn)
 				})
-				a.scrollArea("queue", func() {
-					ui.Column().Style(s.Gap(2), s.Padding(0, 2, 4, 0)).Children(func() {
-						ui.For(func() []QueueItem { return a.upNext() }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
-							a.upNextRow(q)
-						})
+				ui.Show(func() bool { return len(a.upNext()) == 0 }, func() {
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(4)).Children(func() {
+						ui.Text("Ini lagu terakhir di antrean").Style(s.FontSize(12), s.TextColor(colInkMute))
 					})
-				}).Style(s.Grow(1), s.Width(s.Fill))
+				}, func() {
+					a.scrollArea("queue", func() {
+						ui.Column().Style(s.Gap(2), s.Padding(0, 2, 4, 0)).Children(func() {
+							ui.For(func() []QueueItem { return a.upNext() }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
+								a.upNextRow(q)
+							})
+						})
+					}).Style(s.Grow(1), s.Width(s.Fill))
+				})
 			})
 		})
 	})
@@ -1098,12 +1248,26 @@ func (a *app) upNextRow(q QueueItem) {
 
 func (a *app) lyricsTab() {
 	lyr := ui.NewAsync(func() Song { return a.current.Get() }, a.fetchLyrics)
+	activeIdx := ui.NewMemo(func() int {
+		got := lyr.Get()
+		if !got.Synced {
+			return -1
+		}
+		posMs := int64(a.position.Get() * 1000)
+		cur := -1
+		for _, x := range got.Lines {
+			if x.TimeMs >= 0 && x.TimeMs <= posMs {
+				cur = x.Index
+			}
+		}
+		return cur
+	})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Show(func() bool { return a.current.Get().VideoID != "" }, func() {
 			ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 				ui.Loading(func() { a.loadingView("Memuat lirik…") }, func() {
 					a.scrollArea("panel-lyrics", func() {
-						ui.Column().Style(s.Padding(2, 2, 10, 2), s.Gap(2), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Padding(2, 6, 10, 4), s.Gap(3), s.Width(s.Fill)).Children(func() {
 							ui.Text(func() string {
 								got := lyr.Get()
 								if got.Source != "" {
@@ -1112,7 +1276,7 @@ func (a *app) lyricsTab() {
 								return "Lirik"
 							}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colInkMute), s.PaddingX(12), s.PaddingY(4))
 							ui.For(func() []LyricLine { return lyr.Get().Lines }, func(l LyricLine) int { return l.Index }, func(l LyricLine) {
-								a.lyricRow(l, lyr)
+								a.lyricRow(l, lyr, activeIdx)
 							})
 						})
 					}).Style(s.Grow(1), s.Width(s.Fill))
@@ -1124,35 +1288,31 @@ func (a *app) lyricsTab() {
 	})
 }
 
-func (a *app) lyricRow(l LyricLine, lyr *ui.Async[Lyrics]) {
+func (a *app) lyricRow(l LyricLine, lyr *ui.Async[Lyrics], activeIdx *ui.Memo[int]) {
 	active := func() bool {
-		got := lyr.Get()
-		if !got.Synced {
-			return false
-		}
-		posMs := int64(a.position.Get() * 1000)
-		cur := -1
-		for _, x := range got.Lines {
-			if x.TimeMs >= 0 && x.TimeMs <= posMs {
-				cur = x.Index
-			}
-		}
-		return cur == l.Index
+		return activeIdx.Get() == l.Index
 	}
 	var el ui.Element
-	ui.Text(l.Text).Ref(&el).Style(lyricLineStyle,
-		s.TextColor(func() s.Color {
-			got := lyr.Get()
-			if !got.Synced {
-				return colInk
+	ui.Box().Ref(&el).Style(lyricLineStyle, s.When(active, lyricActiveStyle)).
+		OnClick(func() {
+			got := lyr.Peek()
+			if got.Synced && l.TimeMs >= 0 {
+				a.seekTo(float64(l.TimeMs) / 1000)
 			}
-			if active() {
-				return colInk
-			}
-			return s.RGBA(27, 24, 21, 0.42)
-		}),
-		s.When(active, lyricActiveStyle),
-	)
+		}).Children(func() {
+		ui.Text(l.Text).Style(
+			s.TextColor(func() s.Color {
+				if !lyr.Get().Synced {
+					return colInk
+				}
+				if active() {
+					return colInk
+				}
+				return s.RGBA(23, 20, 17, 0.42)
+			}),
+			s.When(active, s.FontWeight(s.Semibold)),
+		)
+	})
 	// Keep the line being sung in view, gliding to it.
 	ui.Watch(active, func(on, _ bool) {
 		if on && el.Valid() {
@@ -1168,15 +1328,17 @@ func (a *app) playerBar() {
 		a.applyVolume(v)
 		a.persist()
 	})
+	lastVol := 0.8
 
-	ui.Row().Style(s.Width(s.Fill), s.MaxWidth(1140), s.Height(62), s.Radius(20), s.Background(colBar),
-		s.PaddingX(18), s.Gap(12), s.Align(s.Center),
-		s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.28)}),
+	ui.Row().Style(s.Width(s.Fill), s.MaxWidth(1140), s.Height(64), s.Radius(22), s.Background(colBar),
+		s.BorderWidth(1), s.BorderColor(colBarEdge),
+		s.PaddingX(18), s.Gap(14), s.Align(s.Center),
+		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.34)}),
 	).Children(func() {
 		// What is playing; pressing the cover or title opens the lyrics splash.
-		ui.Row().Style(s.Width(210), s.Gap(10), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+		ui.Row().Style(s.Width(216), s.Gap(11), s.Align(s.Center), s.Cursor(s.CursorPointer)).
 			OnClick(a.splashOpen).Children(func() {
-			a.coverOf(func() string { return a.current.Get().Thumbnail }, 42, 42, 9)
+			a.coverOf(func() string { return a.current.Get().Thumbnail }, 44, 44, 10)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 				a.marqueeLine(func() string {
 					sc := a.current.Get()
@@ -1210,9 +1372,9 @@ func (a *app) playerBar() {
 					ui.Text("…").Style(s.FontSize(14), s.FontWeight(s.Bold))
 				}, func() {
 					ui.Show(func() bool { return a.playing.Get() }, func() {
-						ui.Icon(iconPause).Style(s.Width(13), s.Height(13))
+						ui.Icon(iconPause).Style(s.Width(14), s.Height(14))
 					}, func() {
-						ui.Icon(iconPlay).Style(s.Width(13), s.Height(13))
+						ui.Icon(iconPlay).Style(s.Width(14), s.Height(14))
 					})
 				})
 			})
@@ -1223,29 +1385,45 @@ func (a *app) playerBar() {
 
 		a.waveform()
 
-		ui.Row().Style(s.Gap(2), s.Align(s.Center), s.PaddingX(4), s.MinWidth(96), s.Justify(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(2), s.Align(s.Center), s.PaddingX(4), s.MinWidth(92), s.Justify(s.Center)).Children(func() {
 			ui.Text(func() string { return fmtDuration(a.position.Get()) }).
-				Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(colBarText))
-			ui.Text(" / ").Style(s.FontSize(12), s.TextColor(colBarMute))
+				Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colBarText))
+			ui.Text(" / ").Style(s.FontSize(11), s.TextColor(colBarMute))
 			ui.Text(func() string { return fmtDuration(a.duration.Get()) }).
-				Style(s.FontSize(12), s.TextColor(colBarMute))
+				Style(s.FontSize(11), s.TextColor(colBarMute))
 		})
 
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			ui.Button("").OnClick(a.toggleShuffle).Style(barIconBtn, s.When(func() bool { return a.shuffle.Get() },
 				s.Of(s.Background(colBarHover), s.TextColor(colAccent)))).Label("Acak").Tooltip("Acak").Children(func() {
-				ui.Icon(iconShuffle).Style(s.Width(16), s.Height(16))
+				ui.Icon(iconShuffle).Style(s.Width(15), s.Height(15))
 			})
 			ui.Button("").OnClick(a.cycleRepeat).Style(barIconBtn, s.When(func() bool { return a.repeat.Get() != "off" && a.repeat.Get() != "" },
 				s.Of(s.Background(colBarHover), s.TextColor(colAccent)))).Label("Ulangi").Tooltip("Ulangi").Children(func() {
 				ui.Show(func() bool { return a.repeat.Get() == "one" }, func() {
-					ui.Icon(iconRepeatOne).Style(s.Width(16), s.Height(16))
+					ui.Icon(iconRepeatOne).Style(s.Width(15), s.Height(15))
 				}, func() {
-					ui.Icon(iconRepeat).Style(s.Width(16), s.Height(16))
+					ui.Icon(iconRepeat).Style(s.Width(15), s.Height(15))
 				})
 			})
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.PaddingLeft(6)).Children(func() {
-				ui.Icon(iconVolume).Style(s.Width(16), s.Height(16), s.TextColor(colBarMute))
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.PaddingLeft(4)).Children(func() {
+				ui.Button("").OnClick(func() {
+					if v := a.volume.Peek(); v > 0.01 {
+						lastVol = v
+						a.volume.Set(0)
+					} else {
+						if lastVol <= 0.01 {
+							lastVol = 0.8
+						}
+						a.volume.Set(lastVol)
+					}
+				}).Style(barIconBtn, s.Width(28), s.Height(28)).Label("Bisu").Tooltip("Bisu / suara").Children(func() {
+					ui.Show(func() bool { return a.volume.Get() <= 0.01 }, func() {
+						ui.Icon(iconVolumeMute).Style(s.Width(15), s.Height(15), s.TextColor(colBarMute))
+					}, func() {
+						ui.Icon(iconVolume).Style(s.Width(15), s.Height(15), s.TextColor(colBarMute))
+					})
+				})
 				a.volumeControl()
 			})
 		})
@@ -1257,7 +1435,7 @@ func (a *app) playerBar() {
 // system's blue slider.
 func (a *app) volumeControl() {
 	el := ui.SliderBase(a.volume, 0, 1).Label("Volume").
-		Style(s.Width(80), s.Height(24), s.Cursor(s.CursorPointer))
+		Style(s.Width(76), s.Height(24), s.Cursor(s.CursorPointer))
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
 		v := float32(a.volume.Peek())
 		if v < 0 {
@@ -1280,19 +1458,30 @@ func (a *app) volumeControl() {
 	})
 }
 
-// waveform draws a decorative bar visualizer driven by the playback
-// position and colored by progress; pressing or dragging on it seeks.
+// waveform draws a bar visualizer driven by the playback position and
+// colored by progress; pressing or dragging on it seeks.
 func (a *app) waveform() {
 	const bars = waveBars
 	var el ui.Element
+	dragging := false
 	ui.Row().Style(s.Grow(1), s.MinWidth(140), s.MaxWidth(520), s.Height(30), s.Gap(2),
 		s.Align(s.Center), s.Justify(s.SpaceBetween), s.Cursor(s.CursorPointer)).
 		Ref(&el).
 		OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind != ui.PointerPress && ev.Kind != ui.PointerMove {
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
+				dragging = true
+			case ui.PointerMove:
+				if !dragging {
+					return
+				}
+			case ui.PointerRelease, ui.PointerCancel:
+				dragging = false
 				return
-			}
-			if ev.Kind == ui.PointerMove && ev.Button != 0 {
+			default:
 				return
 			}
 			w := el.Bounds().W

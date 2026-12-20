@@ -31,10 +31,10 @@ var (
 // scrollBarState is one scroll area's overlay bar: where its content is
 // scrolled, and whether the bar is showing.
 type scrollBarState struct {
-	st    *ui.ScrollState
-	vis   *ui.Signal[bool]
-	timer *time.Timer
-	gen   int
+	st     *ui.ScrollState
+	vis    *ui.Signal[bool]
+	cancel func()
+	gen    int
 }
 
 // scrollBarFor returns the bar state of key, made the first time.
@@ -53,22 +53,21 @@ func (a *app) scrollBarFor(key string) *scrollBarState {
 }
 
 // flashScrollBar shows the bar of sb and holds it for a moment after the
-// last scroll, then fades it out.
-func (a *app) flashScrollBar(sb *scrollBarState) {
+// last scroll, then fades it out on the UI thread (no stray goroutine).
+func (a *app) flashScrollBar(c *ui.Context, sb *scrollBarState) {
 	if !sb.vis.Peek() {
 		sb.vis.Set(true)
 	}
 	sb.gen++
 	gen := sb.gen
-	if sb.timer != nil {
-		sb.timer.Stop()
+	if sb.cancel != nil {
+		sb.cancel()
+		sb.cancel = nil
 	}
-	sb.timer = time.AfterFunc(scrollBarHold, func() {
-		a.post(func() {
-			if sb.gen == gen {
-				sb.vis.Set(false)
-			}
-		})
+	sb.cancel = c.After(scrollBarHold, func() {
+		if sb.gen == gen {
+			sb.vis.Set(false)
+		}
 	})
 }
 
@@ -81,6 +80,7 @@ func (a *app) scrollArea(key string, content func()) ui.Element {
 // scrollAreaThumb is scrollArea with its own bar colour, as the lyrics
 // splash wears white.
 func (a *app) scrollAreaThumb(key string, thumb s.Color, content func()) ui.Element {
+	c := ui.Current()
 	sb := a.scrollBarFor(key)
 	var box ui.Element
 	return ui.Box().Ref(&box).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.MinWidth(0)).Children(func() {
@@ -90,7 +90,7 @@ func (a *app) scrollAreaThumb(key string, thumb s.Color, content func()) ui.Elem
 				// Only the vertical wheel scrolls this container; sideways
 				// scrolls belong to the rows inside it.
 				if ev.DY != 0 {
-					a.flashScrollBar(sb)
+					a.flashScrollBar(c, sb)
 				}
 				return false
 			}).
@@ -104,6 +104,7 @@ func (a *app) scrollAreaThumb(key string, thumb s.Color, content func()) ui.Elem
 // scrollRow is a horizontally scrolling row, as the shelves are, whose
 // overlay bar only shows while it scrolls.
 func (a *app) scrollRow(key string, rowStyle s.Attr, content func()) ui.Element {
+	c := ui.Current()
 	sb := a.scrollBarFor(key)
 	var box ui.Element
 	return ui.Box().Ref(&box).Style(s.Width(s.Fill)).Children(func() {
@@ -113,7 +114,7 @@ func (a *app) scrollRow(key string, rowStyle s.Attr, content func()) ui.Element 
 				// Only a sideways scroll moves this row; the wheel going
 				// down belongs to the page around it.
 				if ev.DX != 0 {
-					a.flashScrollBar(sb)
+					a.flashScrollBar(c, sb)
 				}
 				return false
 			}).

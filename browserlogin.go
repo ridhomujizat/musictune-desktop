@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -16,27 +17,29 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
-// Browser sign-in is the desktop way BitChord does it: Google's login page
-// opens in a real Chromium-based browser with a profile of its own, so
-// passkeys and 2FA work; the user signs in, closes that browser, and the
-// app reads the YouTube cookies out of the profile through a short headless
-// run that speaks the DevTools protocol (Storage.getCookies). The cookies
-// then sign InnerTube requests exactly as ArchiveTune's do.
+// Browser sign-in opens Google's login in a real Chromium-based browser
+// (Chrome/Edge/Brave) with a profile of its own and no automation flags, so
+// passkeys, Touch ID and 2FA work. The app watches the profile's session
+// file; once the tab reaches YouTube Music it quits the browser for the
+// user, then a short headless run of the same profile hands over the
+// cookies over the DevTools protocol (Storage.getCookies), and the account
+// is verified before it is saved.
 
 type signInBrowser struct {
 	Name string
 	Path string
 }
 
-// browserSignInURL is where the browser starts; signed out, YouTube Music
-// redirects to Google's sign-in page, and signing in lands back on Music
-// with the session set.
-const browserSignInURL = "https://music.youtube.com/"
+// browserSignInURL opens Google's sign-in flow and continues directly to
+// YouTube Music once signed in, saving an extra "Sign in" click.
+const browserSignInURL = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com%2F"
 
 // findSignInBrowser returns the first Chromium-based browser installed that
 // can run with a private profile and report its cookies over the DevTools
@@ -100,15 +103,14 @@ func findSignInBrowser() (signInBrowser, bool) {
 	return signInBrowser{}, false
 }
 
-// startBrowserLogin opens the sign-in browser, or reports that none is
-// available.
+// startBrowserLogin opens the sign-in browser, or falls back to the app's
+// webview window when no Chromium browser is installed.
 func (a *app) startBrowserLogin() {
 	if a.browserWaiting.Peek() {
 		return
 	}
 	browser, ok := findSignInBrowser()
 	if !ok {
-		// Tanpa Chromium, pakai window webview app sebagai jalan cadangan.
 		a.openGoogleLogin()
 		return
 	}
@@ -155,6 +157,60 @@ func (a *app) browserLoginFailed(err error) {
 	})
 }
 
+func verifyYouTubeCookie(ctx context.Context, cookie string) (AccountInfo, error) {
+	probe := NewInnerTube()
+	probe.SetCookie(cookie)
+	return probe.Account(ctx)
+}
+
+// signInFinished reports whether the sign-in browser has a tab that reached
+// YouTube Music, i.e. Google sent the user back signed in. Chrome keeps the
+// navigation URLs in plaintext session files under Default/Sessions and
+// writes them within a few seconds, so this needs no DevTools port. (A
+// DevTools port marks every page as automated — navigator.webdriver is true —
+// and Google then refuses the sign-in and passkeys.)
+func signInFinished(profile string) bool {
+	files, _ := filepath.Glob(filepath.Join(profile, "Default", "Sessions", "Session_*"))
+	for _, f := range files {
+		if raw, err := os.ReadFile(f); err == nil && sessionReachedMusic(raw) {
+			return true
+		}
+	}
+	return false
+}
+
+// sessionReachedMusic finds a stored navigation URL on music.youtube.com.
+// Session files store URLs length-prefixed (little-endian uint32), which
+// tells a visited URL apart from the copy inside Google's ?continue=.
+func sessionReachedMusic(raw []byte) bool {
+	needle := []byte("https://music.youtube.com")
+	for i := 0; i < len(raw); {
+		j := bytes.Index(raw[i:], needle)
+		if j < 0 {
+			return false
+		}
+		k := i + j
+		if k >= 4 {
+			n := int(binary.LittleEndian.Uint32(raw[k-4 : k]))
+			if n >= len(needle) && n < 1<<16 && k+n <= len(raw) {
+				return true
+			}
+		}
+		i = k + len(needle)
+	}
+	return false
+}
+
+// quitBrowser asks the sign-in browser to quit cleanly, so it writes its
+// cookies to disk before exiting.
+func quitBrowser(p *os.Process) {
+	if runtime.GOOS == "windows" {
+		_ = exec.Command("taskkill", "/PID", strconv.Itoa(p.Pid), "/T").Run()
+		return
+	}
+	_ = p.Signal(syscall.SIGTERM)
+}
+
 func (a *app) runBrowserLogin(ctx context.Context, cancel context.CancelFunc, browser signInBrowser) {
 	defer cancel()
 	profile, err := os.MkdirTemp("", "archivetune-signin-*")
@@ -162,14 +218,23 @@ func (a *app) runBrowserLogin(ctx context.Context, cancel context.CancelFunc, br
 		a.browserLoginFailed(err)
 		return
 	}
-	defer os.RemoveAll(profile)
+	defer func() {
+		// Give Chromium helpers a moment to release files before cleanup.
+		for i := 0; i < 6; i++ {
+			if os.RemoveAll(profile) == nil {
+				return
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+	}()
 
-	// Pass 1: the ordinary browser, in a fresh profile. The user signs in
-	// and closes the window; closing it is the signal that login is done
-	// and the cookie database was flushed to disk.
+	// Pass 1: the ordinary browser in a fresh profile, with no DevTools or
+	// automation flags, so Google treats it as a normal browser and
+	// passkeys, Touch ID and 2FA work.
 	signIn := exec.CommandContext(ctx, browser.Path,
 		"--user-data-dir="+profile,
 		"--disable-background-mode",
+		"--disable-sync",
 		"--no-first-run",
 		"--no-default-browser-check",
 		"--new-window",
@@ -179,26 +244,75 @@ func (a *app) runBrowserLogin(ctx context.Context, cancel context.CancelFunc, br
 		a.browserLoginFailed(fmt.Errorf("tidak bisa membuka %s: %w", browser.Name, err))
 		return
 	}
-	_ = signIn.Wait()
+	exited := make(chan struct{})
+	go func() {
+		_ = signIn.Wait()
+		close(exited)
+	}()
+
+	// Wait until the tab lands on YouTube Music (signed in), then close the
+	// browser for the user. Closing it by hand works too.
+	tick := time.NewTicker(700 * time.Millisecond)
+	defer tick.Stop()
+	var closeAt time.Time
+	closing := false
+wait:
+	for {
+		select {
+		case <-ctx.Done():
+			<-exited
+			a.browserLoginFailed(ctx.Err())
+			return
+		case <-exited:
+			break wait
+		case <-tick.C:
+			switch {
+			case closeAt.IsZero():
+				if signInFinished(profile) {
+					// Let the sign-in redirects set their cookies first.
+					closeAt = time.Now().Add(1500 * time.Millisecond)
+					a.post(func() {
+						if a.browserWaiting.Peek() {
+							a.browserPhase.Set("reading")
+						}
+					})
+				}
+			case !closing && time.Now().After(closeAt):
+				closing = true
+				quitBrowser(signIn.Process)
+				go func() {
+					select {
+					case <-exited:
+					case <-time.After(8 * time.Second):
+						_ = signIn.Process.Kill()
+					}
+				}()
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		a.browserLoginFailed(ctx.Err())
 		return
 	}
 
+	// Pass 2: the same profile, headless, reads the cookies over DevTools.
+	a.readCookiesHeadless(ctx, browser, profile)
+}
+
+func (a *app) readCookiesHeadless(ctx context.Context, browser signInBrowser, profile string) {
 	a.post(func() {
 		if a.browserWaiting.Peek() {
 			a.browserPhase.Set("reading")
 		}
 	})
-
-	// Pass 2: the same profile, headless, with a loopback DevTools port:
-	// the browser hands over its cookies over the protocol.
 	portFile := filepath.Join(profile, "DevToolsActivePort")
 	_ = os.Remove(portFile)
 	reader := exec.CommandContext(ctx, browser.Path,
 		"--user-data-dir="+profile,
 		"--headless=new",
 		"--disable-background-mode",
+		"--disable-extensions",
+		"--disable-sync",
 		"--remote-debugging-port=0",
 		"--remote-debugging-address=127.0.0.1",
 		"--remote-allow-origins=*",
@@ -234,9 +348,11 @@ func (a *app) runBrowserLogin(ctx context.Context, cancel context.CancelFunc, br
 		return
 	}
 	defer sock.Close()
+	stopClose := context.AfterFunc(ctx, sock.Close)
+	defer stopClose()
 
 	var cookie string
-	for attempt := 0; attempt < 20; attempt++ {
+	for attempt := 0; attempt < 15; attempt++ {
 		if cookies, cerr := cdpGetCookies(sock); cerr == nil {
 			cookie = cookieHeaderFromCDPCookies(cookies)
 			if hasCompleteLoginCookie(cookie) {
@@ -247,7 +363,7 @@ func (a *app) runBrowserLogin(ctx context.Context, cancel context.CancelFunc, br
 		case <-ctx.Done():
 			a.browserLoginFailed(ctx.Err())
 			return
-		case <-time.After(700 * time.Millisecond):
+		case <-time.After(500 * time.Millisecond):
 		}
 	}
 	cdpCloseBrowser(sock)
@@ -258,19 +374,14 @@ func (a *app) runBrowserLogin(ctx context.Context, cancel context.CancelFunc, br
 	case <-time.After(3 * time.Second):
 	}
 	if !hasCompleteLoginCookie(cookie) {
-		a.browserLoginFailed(fmt.Errorf("belum ada sesi YouTube Music yang login di %s. Coba lagi: login di browser sampai halaman YouTube Music terbuka, lalu tutup window browser itu", browser.Name))
+		a.browserLoginFailed(fmt.Errorf("belum ada sesi YouTube Music yang login di %s. Coba lagi dan selesaikan login Google sampai halaman YouTube Music terbuka", browser.Name))
 		return
 	}
 
-	vctx, vcancel := context.WithTimeout(context.Background(), 25*time.Second)
+	vctx, vcancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer vcancel()
-	probe := NewInnerTube()
-	probe.SetCookie(cookie)
-	info, ierr := probe.Account(vctx)
+	info, ierr := verifyYouTubeCookie(vctx, cookie)
 	expired := ierr != nil
-	if expired {
-		info = AccountInfo{Name: "Akun YouTube Music"}
-	}
 	if strings.TrimSpace(info.Name) == "" {
 		info.Name = "Akun YouTube Music"
 	}
@@ -305,7 +416,7 @@ func (a *app) finishBrowserLogin(cookie string, info AccountInfo) {
 	a.persist()
 }
 
-// waitDevToolsEndpoint waits for the headless browser to write its
+// waitDevToolsEndpoint waits for the browser to write its
 // DevToolsActivePort file ("<port>\n<ws path>") and returns the socket URL.
 func waitDevToolsEndpoint(ctx context.Context, portFile string, done <-chan struct{}) (string, error) {
 	deadline := time.Now().Add(25 * time.Second)
@@ -314,7 +425,7 @@ func waitDevToolsEndpoint(ctx context.Context, portFile string, done <-chan stru
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case <-done:
-			return "", fmt.Errorf("browser headless berhenti sebelum membuka DevTools")
+			return "", fmt.Errorf("browser berhenti sebelum membuka DevTools")
 		default:
 		}
 		if raw, err := os.ReadFile(portFile); err == nil {
@@ -329,15 +440,16 @@ func waitDevToolsEndpoint(ctx context.Context, portFile string, done <-chan stru
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return "", fmt.Errorf("browser headless tidak membuka DevTools (DevToolsActivePort tidak muncul)")
+	return "", fmt.Errorf("browser tidak membuka DevTools (DevToolsActivePort tidak muncul)")
 }
 
 // ---- Minimal WebSocket client for the browser's DevTools protocol ----
 
 type cdpSocket struct {
-	conn net.Conn
-	br   *bufio.Reader
-	wmu  sync.Mutex
+	conn   net.Conn
+	br     *bufio.Reader
+	wmu    sync.Mutex
+	nextID int
 }
 
 func dialCDP(ctx context.Context, wsURL string) (*cdpSocket, error) {
@@ -488,9 +600,13 @@ func (c *cdpSocket) readText() ([]byte, error) {
 	}
 }
 
-// call sends one DevTools command and waits for its reply, skipping the
-// events the browser sends on the same socket.
-func (c *cdpSocket) call(id int, method string, params any) (map[string]any, error) {
+// call sends one DevTools command with a unique ID and waits for its reply,
+// skipping events sent on the same socket.
+func (c *cdpSocket) call(method string, params any) (map[string]any, error) {
+	c.wmu.Lock()
+	c.nextID++
+	id := c.nextID
+	c.wmu.Unlock()
 	msg := map[string]any{"id": id, "method": method}
 	if params != nil {
 		msg["params"] = params
@@ -527,7 +643,7 @@ func (c *cdpSocket) Close() {
 }
 
 func cdpGetCookies(c *cdpSocket) ([]any, error) {
-	out, err := c.call(1, "Storage.getCookies", nil)
+	out, err := c.call("Storage.getCookies", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -535,7 +651,7 @@ func cdpGetCookies(c *cdpSocket) ([]any, error) {
 }
 
 func cdpCloseBrowser(c *cdpSocket) {
-	_, _ = c.call(2, "Browser.close", nil)
+	_, _ = c.call("Browser.close", nil)
 }
 
 // cookieHeaderFromCDPCookies joins the YouTube cookies of a DevTools
