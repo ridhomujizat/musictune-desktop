@@ -601,6 +601,29 @@ func TestScrollBarShowsOnlyWhileScrolling(t *testing.T) {
 	}
 }
 
+func TestMarqueeScrollsLongTitle(t *testing.T) {
+	f := &fakeService{}
+	a := testApp(f, settings{})
+	title := "This Is A Very Long Song Title That Cannot Fit In The Pill"
+	a.current.Set(Song{VideoID: "vid1", Title: title, Artists: "A Very Long Artist Name Too", Duration: 200})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+	r1, ok := tt.Find(title)
+	if !ok {
+		t.Fatalf("title not found, texts %q", tt.Texts())
+	}
+	for i := 0; i < 300; i++ {
+		tt.Frame()
+	}
+	r2, _ := tt.Find(title)
+	if !(r2.X < r1.X-1) {
+		t.Errorf("long title did not glide: x %v -> %v", r1.X, r2.X)
+	}
+	if errs := tt.Untracked(); len(errs) > 0 {
+		t.Errorf("untracked signal reads at %v", errs)
+	}
+}
+
 func TestPlayerBarShowsOnceSongChosen(t *testing.T) {
 	f := &fakeService{}
 	a := testApp(f, settings{})

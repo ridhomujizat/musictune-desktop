@@ -10,7 +10,7 @@ import (
 )
 
 // waveBars is how many bars the player pill's waveform shows.
-const waveBars = 40
+const waveBars = 56
 
 // rmsRangeDB is the widest spread of loudness the bars show, in dB.
 const rmsRangeDB = 16

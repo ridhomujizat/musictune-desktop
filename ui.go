@@ -1010,16 +1010,16 @@ func (a *app) nowPlayingTab() {
 		a.coverOf(func() string { return a.current.Get().Thumbnail }, 236, 236, 22).
 			Style(s.AlignSelf(s.Center), s.Cursor(s.CursorPointer)).OnClick(a.splashOpen)
 		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Cursor(s.CursorPointer)).
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3), s.Cursor(s.CursorPointer)).
 				OnClick(a.splashOpen).Children(func() {
-				ui.Text(func() string {
+				a.marqueeLine(func() string {
 					sc := a.current.Get()
 					if sc.Title == "" {
 						return "Belum ada lagu"
 					}
 					return sc.Title
-				}).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(colInk), s.SingleLine(true))
-				ui.Text(func() string {
+				}, s.Of(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(colInk)), colPanelCard)
+				a.marqueeLine(func() string {
 					if msg := a.errMsg.Get(); msg != "" {
 						return msg
 					}
@@ -1028,7 +1028,7 @@ func (a *app) nowPlayingTab() {
 						return "Pilih lagu untuk mulai"
 					}
 					return sc.Artists
-				}).Style(s.FontSize(13), s.TextColor(colInkMute), s.SingleLine(true))
+				}, s.Of(s.FontSize(13), s.TextColor(colInkMute)), colPanelCard)
 			})
 			a.favButtonOf(func() Song { return a.current.Peek() })
 		})
@@ -1169,29 +1169,29 @@ func (a *app) playerBar() {
 		a.persist()
 	})
 
-	ui.Row().Style(s.Width(s.Fill), s.MaxWidth(1000), s.Height(62), s.Radius(20), s.Background(colBar),
+	ui.Row().Style(s.Width(s.Fill), s.MaxWidth(1140), s.Height(62), s.Radius(20), s.Background(colBar),
 		s.PaddingX(18), s.Gap(12), s.Align(s.Center),
 		s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.28)}),
 	).Children(func() {
 		// What is playing; pressing the cover or title opens the lyrics splash.
-		ui.Row().Style(s.Width(196), s.Gap(10), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+		ui.Row().Style(s.Width(210), s.Gap(10), s.Align(s.Center), s.Cursor(s.CursorPointer)).
 			OnClick(a.splashOpen).Children(func() {
 			a.coverOf(func() string { return a.current.Get().Thumbnail }, 42, 42, 9)
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
-				ui.Text(func() string {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				a.marqueeLine(func() string {
 					sc := a.current.Get()
 					if sc.Title == "" {
 						return "Belum ada lagu"
 					}
 					return sc.Title
-				}).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colBarText), s.SingleLine(true))
-				ui.Text(func() string {
+				}, s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colBarText)), colBar)
+				a.marqueeLine(func() string {
 					sc := a.current.Get()
 					if sc.Artists == "" {
 						return "Pilih lagu untuk mulai"
 					}
 					return sc.Artists
-				}).Style(s.FontSize(11), s.TextColor(colBarMute), s.SingleLine(true))
+				}, s.Of(s.FontSize(11), s.TextColor(colBarMute)), colBar)
 			})
 		})
 
@@ -1283,10 +1283,10 @@ func (a *app) volumeControl() {
 // waveform draws a decorative bar visualizer driven by the playback
 // position and colored by progress; pressing or dragging on it seeks.
 func (a *app) waveform() {
-	const bars = 40
+	const bars = waveBars
 	var el ui.Element
-	ui.Row().Style(s.Grow(1), s.MinWidth(100), s.MaxWidth(300), s.Height(30), s.Gap(3),
-		s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+	ui.Row().Style(s.Grow(1), s.MinWidth(140), s.MaxWidth(520), s.Height(30), s.Gap(2),
+		s.Align(s.Center), s.Justify(s.SpaceBetween), s.Cursor(s.CursorPointer)).
 		Ref(&el).
 		OnPointer(func(ev ui.PointerEvent) {
 			if ev.Kind != ui.PointerPress && ev.Kind != ui.PointerMove {
