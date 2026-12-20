@@ -1050,7 +1050,7 @@ func (a *app) nowPlayingTab() {
 					ui.Button("Bersihkan").OnClick(a.clearQueue).Style(panelClearBtn)
 				})
 				a.scrollArea("queue", func() {
-					ui.Column().Style(s.Gap(0), s.Padding(8, 2, 10, 0)).Children(func() {
+					ui.Column().Style(s.Gap(2), s.Padding(0, 2, 4, 0)).Children(func() {
 						ui.For(func() []QueueItem { return a.upNext() }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
 							a.upNextRow(q)
 						})
@@ -1076,7 +1076,8 @@ func (a *app) upNext() []QueueItem {
 }
 
 func (a *app) upNextRow(q QueueItem) {
-	ui.Row().Style(queueCard).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(6), s.Gap(8), s.Align(s.Center), s.Radius(14),
+		s.Hover(s.Background(colPanelHover))).Children(func() {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(10), s.Align(s.Center), s.Cursor(s.CursorPointer)).
 			OnClick(func() { a.jumpToQueueItem(q.ID) }).Children(func() {
 			a.cover(q.Song.Thumbnail, 40, 40, 10)

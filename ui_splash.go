@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"time"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -20,6 +23,20 @@ var (
 	splashBtn = s.Of(s.PaddingX(14), s.PaddingY(8), s.Radius(14), s.Background(s.RGBA(255, 255, 255, 0.16)),
 		s.BorderWidth(0), s.TextColor(s.Hex("#ffffff")), s.FontSize(12), s.FontWeight(s.Semibold),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.28))))
+
+	// Up next under the artwork: glass cards stacked like a deck the next
+	// song sits on top of, each lifting softly on hover.
+	splashDeckCard = s.Of(
+		s.Width(s.Fill), s.Padding(8, 10, 8, 10), s.Gap(10), s.Align(s.Center), s.Radius(16),
+		s.Background(s.RGBA(255, 255, 255, 0.12)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.16)),
+		s.Margin(-10, 0, 0, 0), s.Cursor(s.CursorPointer),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
+			Colors: true, Shadow: true, Pose: true}),
+		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.22)), s.Y(-3),
+			s.Shadow(s.BoxShadow{Y: 6, Blur: 16, Color: s.RGBA(0, 0, 0, 0.22)})),
+	)
+	splashLineAnim   = ui.Animation{Duration: 320 * time.Millisecond, Ease: ui.EaseOut}
+	splashScrollAnim = ui.Animation{Duration: 520 * time.Millisecond, Ease: ui.EaseInOut}
 )
 
 // splashOpen switches the window to the lyrics splash.
@@ -127,6 +144,45 @@ func (a *app) splashArt() {
 				ui.Icon(iconNext).Style(s.Width(20), s.Height(20))
 			})
 		})
+		a.splashUpNext()
+	})
+}
+
+// splashUpNext is the deck of upcoming songs under the artwork: the next
+// few cards stacked, with how many more wait in the queue.
+func (a *app) splashUpNext() {
+	ui.Show(func() bool { return len(a.upNext()) > 0 }, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingTop(8)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.PaddingX(4)).Children(func() {
+				ui.Text("Up next").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.RGBA(255, 255, 255, 0.74)), s.Grow(1))
+				ui.Text(func() string {
+					return fmt.Sprintf("%d lagu", len(a.upNext()))
+				}).Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.5)))
+			})
+			ui.Column().Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
+				ui.For(func() []QueueItem { return firstN(a.upNext(), 3) }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
+					a.splashDeckCard(q)
+				})
+			})
+			ui.Show(func() bool { return len(a.upNext()) > 3 }, func() {
+				ui.Text(func() string { return fmt.Sprintf("+%d lagu berikutnya di antrean", len(a.upNext())-3) }).
+					Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.54)), s.PaddingX(4))
+			})
+		})
+	})
+}
+
+// splashDeckCard is one card of the splash's up next deck.
+func (a *app) splashDeckCard(q QueueItem) {
+	ui.Row().Style(splashDeckCard).OnClick(func() { a.jumpToQueueItem(q.ID) }).Children(func() {
+		a.cover(q.Song.Thumbnail, 38, 38, 10)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(q.Song.Title).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Hex("#ffffff")), s.SingleLine(true))
+			ui.Text(q.Song.Artists).Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.62)), s.SingleLine(true))
+		})
+		if q.Song.Duration > 0 {
+			ui.Text(fmtDuration(float64(q.Song.Duration))).Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.55)))
+		}
 	})
 }
 
@@ -160,6 +216,7 @@ func (a *app) splashLyricLine(l LyricLine, lyr *ui.Async[Lyrics]) {
 			ui.Text(l.Text).Style(
 				s.FontSize(30), s.LineHeight(1.3), s.TextAlign(s.Center),
 				s.FontWeight(s.Medium),
+				ui.Animate(&ui.Transition{Animation: splashLineAnim, Colors: true, Opacity: true, Pose: true}),
 				s.When(func() bool { return active() }, s.FontWeight(s.Bold)),
 				s.TextColor(func() s.Color {
 					got := lyr.Get()
@@ -175,7 +232,7 @@ func (a *app) splashLyricLine(l LyricLine, lyr *ui.Async[Lyrics]) {
 		})
 	ui.Watch(active, func(on, _ bool) {
 		if on && el.Valid() {
-			el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center})
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center, Animation: &splashScrollAnim})
 		}
 	})
 }
