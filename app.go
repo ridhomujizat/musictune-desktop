@@ -141,6 +141,10 @@ type app struct {
 	browserWaiting *ui.Signal[bool]
 	browserName    *ui.Signal[string]
 	browserPhase   *ui.Signal[string]
+
+	// authGen bumps on every sign-in and sign-out, so pages fetched with
+	// the old session (or none) load again with the new one.
+	authGen *ui.Signal[int]
 }
 
 func newApp(svc musicService, st *stateStore) *app {
@@ -178,6 +182,7 @@ func newApp(svc musicService, st *stateStore) *app {
 
 		loggedIn:       ui.NewSignal(signedIn),
 		sessionExpired: ui.NewSignal(false),
+		authGen:        ui.NewSignal(0),
 		accountName:    ui.NewSignal(saved.AccountName),
 		accountEmail:   ui.NewSignal(saved.AccountEmail),
 		accountAvatar:  ui.NewSignal(saved.AccountAvatar),
@@ -595,8 +600,14 @@ func (a *app) login() {
 			a.accountAvatar.Set(info.Thumbnail)
 			a.cookieDraft.Set("")
 			a.persist()
+			a.authChanged()
 		})
 	}()
+}
+
+// authChanged makes every page load again for the current session.
+func (a *app) authChanged() {
+	a.authGen.Set(a.authGen.Peek() + 1)
 }
 
 func (a *app) logout() {
@@ -612,6 +623,7 @@ func (a *app) logout() {
 	a.loginErr.Set("")
 	a.cancelBrowserLogin()
 	a.persist()
+	a.authChanged()
 	// Sign the webview session out too, so the next Google login starts
 	// fresh. Unit tests have no window and no webview session.
 	if a.win != nil {

@@ -346,11 +346,7 @@ func (a *app) homePage() {
 // homeHomeKey keys the home feed's async load on the signed-in state and
 // the selected category chip.
 func (a *app) homeHomeKey() string {
-	in := "out"
-	if a.loggedIn.Get() {
-		in = "in"
-	}
-	return in + "|" + a.homeChip.Get().Params
+	return fmt.Sprintf("%v.%d|%s", a.loggedIn.Get(), a.authGen.Get(), a.homeChip.Get().Params)
 }
 
 func visibleShelves(shelves []Shelf, tab int) []Shelf {
@@ -616,7 +612,7 @@ func filterRows(rows []RowItem, filter string) []RowItem {
 // Explore discovery feed, plus suggestions taken from the songs the user
 // already likes and plays.
 func (a *app) searchDiscovery() {
-	explore := ui.NewAsync(func() bool { return a.loggedIn.Get() }, func(ctx context.Context, _ bool) (ExplorePage, error) {
+	explore := ui.NewAsync(func() int { return a.authGen.Get() }, func(ctx context.Context, _ int) (ExplorePage, error) {
 		return a.fetchExplore(ctx)
 	})
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
@@ -724,7 +720,7 @@ func kindLabel(kind string) string {
 }
 
 func (a *app) browsePage(r route) {
-	page := ui.NewAsync(func() string { return r.ID + "\x00" + r.Params }, func(ctx context.Context, _ string) (BrowsePage, error) {
+	page := ui.NewAsync(func() string { return fmt.Sprintf("%s\x00%s\x00%d", r.ID, r.Params, a.authGen.Get()) }, func(ctx context.Context, _ string) (BrowsePage, error) {
 		return a.fetchBrowse(ctx, r.ID, r.Params)
 	})
 	ui.Column().Style(pageRoot).Children(func() {

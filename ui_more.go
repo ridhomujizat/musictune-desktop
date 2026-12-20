@@ -86,7 +86,7 @@ func isExploreShortcut(nb NavButton) bool {
 
 // explorePage is the desktop version of ArchiveTune's Explore screen.
 func (a *app) explorePage() {
-	explore := ui.NewAsync(func() bool { return a.loggedIn.Get() }, func(ctx context.Context, _ bool) (ExplorePage, error) {
+	explore := ui.NewAsync(func() int { return a.authGen.Get() }, func(ctx context.Context, _ int) (ExplorePage, error) {
 		return a.fetchExplore(ctx)
 	})
 	ui.Column().Style(pageRoot).Children(func() {
@@ -159,7 +159,7 @@ func (a *app) exploreDiscovery(explore *ui.Async[ExplorePage]) {
 
 // moodsPage lists every Moods & genres button grouped in calm sections.
 func (a *app) moodsPage() {
-	groups := ui.NewAsync(func() bool { return a.loggedIn.Get() }, func(ctx context.Context, _ bool) ([]NavGroup, error) {
+	groups := ui.NewAsync(func() int { return a.authGen.Get() }, func(ctx context.Context, _ int) ([]NavGroup, error) {
 		return a.fetchMoodsGenres(ctx)
 	})
 	ui.Column().Style(pageRoot).Children(func() {
@@ -207,9 +207,10 @@ var libraryTabs = []struct{ label, kind string }{
 // libraryPage shows the signed-in account's library, one collection per tab.
 func (a *app) libraryPage() {
 	rows := ui.NewAsync(func() string {
-		return fmt.Sprintf("%v|%d", a.loggedIn.Get(), a.libraryTab.Get())
+		return fmt.Sprintf("%v|%d|%d", a.loggedIn.Get(), a.libraryTab.Get(), a.authGen.Get())
 	}, func(ctx context.Context, key string) ([]RowItem, error) {
-		ok, tab, _ := strings.Cut(key, "|")
+		ok, rest, _ := strings.Cut(key, "|")
+		tab, _, _ := strings.Cut(rest, "|")
 		if ok != "true" {
 			return nil, nil
 		}

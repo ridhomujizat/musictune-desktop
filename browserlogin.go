@@ -252,7 +252,7 @@ func (a *app) runBrowserLogin(ctx context.Context, cancel context.CancelFunc, br
 
 	// Wait until the tab lands on YouTube Music (signed in), then close the
 	// browser for the user. Closing it by hand works too.
-	tick := time.NewTicker(700 * time.Millisecond)
+	tick := time.NewTicker(400 * time.Millisecond)
 	defer tick.Stop()
 	var closeAt time.Time
 	closing := false
@@ -270,7 +270,7 @@ wait:
 			case closeAt.IsZero():
 				if signInFinished(profile) {
 					// Let the sign-in redirects set their cookies first.
-					closeAt = time.Now().Add(1500 * time.Millisecond)
+					closeAt = time.Now().Add(600 * time.Millisecond)
 					a.post(func() {
 						if a.browserWaiting.Peek() {
 							a.browserPhase.Set("reading")
@@ -414,6 +414,7 @@ func (a *app) finishBrowserLogin(cookie string, info AccountInfo) {
 	a.loginErr.Set("")
 	a.loginBusy.Set(false)
 	a.persist()
+	a.authChanged()
 }
 
 // waitDevToolsEndpoint waits for the browser to write its

@@ -173,6 +173,7 @@ func (a *app) finishWebLogin(s *loginSession, cookie string, info AccountInfo) {
 	a.loginErr.Set("")
 	a.loginBusy.Set(false)
 	a.persist()
+	a.authChanged()
 	s.finish()
 }
 

@@ -927,3 +927,29 @@ func TestSessionReachedMusic(t *testing.T) {
 		t.Fatal("profile with music.youtube.com session not detected")
 	}
 }
+
+// Signing in again while the app already counts as signed in (an expired
+// session) must still reload the pages with the new session.
+func TestReloginRefetchesHome(t *testing.T) {
+	f := &fakeService{home: HomePage{Shelves: []Shelf{{Title: "Shelf Lama"}}}}
+	a := testApp(f, settings{Cookie: "LOGIN_INFO=old; SAPISID=old", AccountName: "Ridho"})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+	if !a.loggedIn.Peek() || !tt.HasText("Shelf Lama") {
+		t.Fatalf("setup: loggedIn=%v texts=%q", a.loggedIn.Peek(), tt.Texts())
+	}
+
+	f.home = HomePage{Shelves: []Shelf{{Title: "Shelf Baru"}}}
+	a.finishBrowserLogin("LOGIN_INFO=new; SAPISID=new", AccountInfo{Name: "Ridho"})
+	settle(tt)
+	if !tt.HasText("Shelf Baru") || tt.HasText("Shelf Lama") {
+		t.Errorf("home not refetched after re-login, texts %q", tt.Texts())
+	}
+
+	f.home = HomePage{Shelves: []Shelf{{Title: "Shelf Publik"}}}
+	a.logout()
+	settle(tt)
+	if !tt.HasText("Shelf Publik") {
+		t.Errorf("home not refetched after logout, texts %q", tt.Texts())
+	}
+}
