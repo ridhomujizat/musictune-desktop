@@ -24,16 +24,24 @@ var (
 		s.BorderWidth(0), s.TextColor(s.Hex("#ffffff")), s.FontSize(12), s.FontWeight(s.Semibold),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.28))))
 
-	// Up next under the artwork: glass cards stacked like a deck the next
-	// song sits on top of, each lifting softly on hover.
+	// Up next under the artwork: the next song on a glass card with two
+	// narrower layers behind it, as a tidy deck.
 	splashDeckCard = s.Of(
-		s.Width(s.Fill), s.Padding(8, 10, 8, 10), s.Gap(10), s.Align(s.Center), s.Radius(16),
-		s.Background(s.RGBA(255, 255, 255, 0.12)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.16)),
-		s.Margin(-10, 0, 0, 0), s.Cursor(s.CursorPointer),
+		s.Width(s.Fill), s.Padding(9, 12, 9, 12), s.Gap(10), s.Align(s.Center), s.Radius(16),
+		s.Background(s.RGBA(255, 255, 255, 0.13)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.18)),
+		s.Cursor(s.CursorPointer),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
 			Colors: true, Shadow: true, Pose: true}),
-		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.22)), s.Y(-3),
+		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.22)), s.Y(-2),
 			s.Shadow(s.BoxShadow{Y: 6, Blur: 16, Color: s.RGBA(0, 0, 0, 0.22)})),
+	)
+	splashDeckLayer1 = s.Of(
+		s.Width(276), s.Height(9), s.Radius(5), s.AlignSelf(s.Center),
+		s.Background(s.RGBA(255, 255, 255, 0.11)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.12)),
+	)
+	splashDeckLayer2 = s.Of(
+		s.Width(252), s.Height(9), s.Radius(5), s.AlignSelf(s.Center),
+		s.Background(s.RGBA(255, 255, 255, 0.07)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.09)),
 	)
 	splashLineAnim   = ui.Animation{Duration: 320 * time.Millisecond, Ease: ui.EaseOut}
 	splashScrollAnim = ui.Animation{Duration: 520 * time.Millisecond, Ease: ui.EaseInOut}
@@ -148,37 +156,40 @@ func (a *app) splashArt() {
 	})
 }
 
-// splashUpNext is the deck of upcoming songs under the artwork: the next
-// few cards stacked, with how many more wait in the queue.
+// splashUpNext is the tidy deck of upcoming songs under the artwork: the
+// next song on a glass card, with two narrower layers peeking out below
+// it as the rest of the stack.
 func (a *app) splashUpNext() {
 	ui.Show(func() bool { return len(a.upNext()) > 0 }, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.PaddingTop(8)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.PaddingX(4)).Children(func() {
-				ui.Text("Up next").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.RGBA(255, 255, 255, 0.74)), s.Grow(1))
-				ui.Text(func() string {
-					return fmt.Sprintf("%d lagu", len(a.upNext()))
-				}).Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.5)))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+				ui.Text("Up next").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.RGBA(255, 255, 255, 0.78)))
+				ui.Text(func() string { return fmt.Sprintf("%d lagu di antrean", len(a.upNext())) }).
+					Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.5)))
 			})
-			ui.Column().Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
-				ui.For(func() []QueueItem { return firstN(a.upNext(), 3) }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
+				ui.For(func() []QueueItem { return firstN(a.upNext(), 1) }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
 					a.splashDeckCard(q)
 				})
-			})
-			ui.Show(func() bool { return len(a.upNext()) > 3 }, func() {
-				ui.Text(func() string { return fmt.Sprintf("+%d lagu berikutnya di antrean", len(a.upNext())-3) }).
-					Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.54)), s.PaddingX(4))
+				ui.Show(func() bool { return len(a.upNext()) > 1 }, func() {
+					ui.Box().Style(splashDeckLayer1).PassThrough(true)
+				})
+				ui.Show(func() bool { return len(a.upNext()) > 2 }, func() {
+					ui.Box().Style(splashDeckLayer2).PassThrough(true)
+				})
 			})
 		})
 	})
 }
 
-// splashDeckCard is one card of the splash's up next deck.
+// splashDeckCard is the front card of the splash's up next deck: the next
+// song in the queue.
 func (a *app) splashDeckCard(q QueueItem) {
 	ui.Row().Style(splashDeckCard).OnClick(func() { a.jumpToQueueItem(q.ID) }).Children(func() {
-		a.cover(q.Song.Thumbnail, 38, 38, 10)
+		a.cover(q.Song.Thumbnail, 40, 40, 10)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Text(q.Song.Title).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Hex("#ffffff")), s.SingleLine(true))
-			ui.Text(q.Song.Artists).Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.62)), s.SingleLine(true))
+			ui.Text(q.Song.Title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Hex("#ffffff")), s.SingleLine(true))
+			ui.Text(q.Song.Artists).Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.64)), s.SingleLine(true))
 		})
 		if q.Song.Duration > 0 {
 			ui.Text(fmtDuration(float64(q.Song.Duration))).Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.55)))
