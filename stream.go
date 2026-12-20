@@ -17,7 +17,7 @@ import (
 // requests, caches them, and prefetches the next chunk as it reads.
 type rangeReader struct {
 	url      string
-	ua       string
+	info     StreamInfo
 	client   *http.Client
 	size     int64
 	pos      int64
@@ -25,26 +25,46 @@ type rangeReader struct {
 
 	mu       sync.Mutex
 	chunks   map[int64][]byte
-	inflight map[int64]bool
+	inflight map[int64]*chunkFetch
 	closed   bool
 }
 
+// chunkFetch is one chunk download in flight: whoever asks for the chunk
+// while it runs waits for it instead of fetching the same range twice, as
+// googlevideo refuses parallel requests for a range.
+type chunkFetch struct {
+	done chan struct{}
+	b    []byte
+	err  error
+}
+
+// streamStatusError is a refused range request: the URL no longer lets a
+// fetch of these bytes through, so the app should resolve a fresh stream
+// URL rather than retry this one.
+type streamStatusError struct{ code int }
+
+func (e *streamStatusError) Error() string { return fmt.Sprintf("stream range HTTP %d", e.code) }
+
 func newRangeReader(ctx context.Context, info StreamInfo) (*rangeReader, error) {
+	// googlevideo serves at most 1 MiB per range for most clients, and
+	// 512 KiB for the VR and TV clients.
+	chunk := int64(1 << 20)
+	if tag := parseClientTag(info.URL); tag == "ANDROID_VR" || strings.HasPrefix(tag, "TVHTML5_SIMPLY") {
+		chunk = 512 << 10
+	}
 	r := &rangeReader{
 		url:      info.URL,
-		ua:       info.UserAgent,
+		info:     info,
 		client:   &http.Client{Timeout: 60 * time.Second},
-		chunkLen: 1 << 20, // 1 MiB
+		chunkLen: chunk,
 		chunks:   map[int64][]byte{},
-		inflight: map[int64]bool{},
+		inflight: map[int64]*chunkFetch{},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
 	if err != nil {
 		return nil, err
 	}
-	if r.ua != "" {
-		req.Header.Set("User-Agent", r.ua)
-	}
+	setMediaHeaders(req, info)
 	req.Header.Set("Range", "bytes=0-0")
 	resp, err := r.client.Do(req)
 	if err != nil {
@@ -52,7 +72,10 @@ func newRangeReader(ctx context.Context, info StreamInfo) (*rangeReader, error) 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusPartialContent {
-		return nil, fmt.Errorf("stream HTTP %d", resp.StatusCode)
+		if resp.StatusCode == http.StatusOK {
+			return nil, fmt.Errorf("stream tidak mendukung byte range")
+		}
+		return nil, &streamStatusError{code: resp.StatusCode}
 	}
 	// Content-Range: bytes 0-0/4261524
 	cr := resp.Header.Get("Content-Range")
@@ -84,9 +107,9 @@ func (r *rangeReader) fetchChunk(ctx context.Context, idx int64) ([]byte, error)
 	}
 	want := to - from + 1
 	var lastErr error
-	// Streams sometimes answer a range with a short body or a throttle
-	// timeout: retry instead of handing the decoder a cut stream, which it
-	// takes as the end of the song.
+	// A stream that answers a range with a short body or times out gets a
+	// few retries; a refusal (403/410/416) means the URL itself is spent,
+	// and the player should resolve a fresh one at once.
 	for attempt := 0; attempt < 6; attempt++ {
 		if attempt > 0 {
 			select {
@@ -97,6 +120,18 @@ func (r *rangeReader) fetchChunk(ctx context.Context, idx int64) ([]byte, error)
 		}
 		b, err := r.fetchChunkOnce(ctx, from, to)
 		if err != nil {
+			var se *streamStatusError
+			if errors.As(err, &se) && (se.code == http.StatusForbidden || se.code == http.StatusNotFound ||
+				se.code == http.StatusGone || se.code == http.StatusRequestedRangeNotSatisfiable) {
+				// A refusal usually means the URL is spent, but a single
+				// quick retry catches a transient one before the player
+				// resolves a fresh URL.
+				if attempt >= 1 {
+					return nil, err
+				}
+				lastErr = err
+				continue
+			}
 			lastErr = err
 			continue
 		}
@@ -112,15 +147,15 @@ func (r *rangeReader) fetchChunk(ctx context.Context, idx int64) ([]byte, error)
 	return nil, lastErr
 }
 
-// fetchChunkOnce asks for bytes from-to of the stream once.
+// fetchChunkOnce asks for bytes from-to of the stream once. It checks that
+// the answer is the range it asked for: a mismatched or short body must
+// never reach the decoder, which would take it as the end of the song.
 func (r *rangeReader) fetchChunkOnce(ctx context.Context, from, to int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
 	if err != nil {
 		return nil, err
 	}
-	if r.ua != "" {
-		req.Header.Set("User-Agent", r.ua)
-	}
+	setMediaHeaders(req, r.info)
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", from, to))
 	resp, err := r.client.Do(req)
 	if err != nil {
@@ -128,7 +163,7 @@ func (r *rangeReader) fetchChunkOnce(ctx context.Context, from, to int64) ([]byt
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("stream range HTTP %d", resp.StatusCode)
+		return nil, &streamStatusError{code: resp.StatusCode}
 	}
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -140,6 +175,24 @@ func (r *rangeReader) fetchChunkOnce(ctx context.Context, from, to int64) ([]byt
 			return nil, fmt.Errorf("stream balas HTTP 200 dengan %d byte", len(b))
 		}
 		b = b[from : to+1]
+		return b, nil
+	}
+	if cr := resp.Header.Get("Content-Range"); cr != "" {
+		// bytes <from>-<to>/<total>
+		var a, z, total int64
+		if n, _ := fmt.Sscanf(cr, "bytes %d-%d/%d", &a, &z, &total); n == 3 {
+			if a != from || z != a+int64(len(b))-1 || total < z+1 {
+				return nil, fmt.Errorf("stream Content-Range tidak cocok: %s (minta %d-%d)", cr, from, to)
+			}
+			if total != r.size {
+				r.mu.Lock()
+				if total > 0 {
+					r.size = total
+				}
+				r.mu.Unlock()
+			}
+			return b, nil
+		}
 	}
 	return b, nil
 }
@@ -150,45 +203,50 @@ func (r *rangeReader) chunk(ctx context.Context, idx int64) ([]byte, error) {
 		r.mu.Unlock()
 		return b, nil
 	}
+	if call, ok := r.inflight[idx]; ok {
+		r.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.b, call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := &chunkFetch{done: make(chan struct{})}
+	r.inflight[idx] = call
 	r.mu.Unlock()
 
 	b, err := r.fetchChunk(ctx, idx)
+
+	r.mu.Lock()
+	call.b, call.err = b, err
+	if err == nil {
+		r.chunks[idx] = b
+	}
+	if r.inflight[idx] == call {
+		delete(r.inflight, idx)
+	}
+	close(call.done)
+	r.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	r.mu.Lock()
-	r.chunks[idx] = b
-	r.mu.Unlock()
 
 	// Prefetch the next chunk while this one plays.
 	r.mu.Lock()
 	next := idx + 1
-	prefetch := !r.closed && next < r.chunkCount() && !r.inflight[next]
+	prefetch := !r.closed && next < r.chunkCount()
 	if prefetch {
-		if _, ok := r.chunks[next]; ok {
-			prefetch = false
-		}
-	}
-	if prefetch {
-		r.inflight[next] = true
+		_, cached := r.chunks[next]
+		_, busy := r.inflight[next]
+		prefetch = !cached && !busy
 	}
 	r.mu.Unlock()
 	if prefetch {
 		go func() {
-			defer func() {
-				r.mu.Lock()
-				delete(r.inflight, next)
-				r.mu.Unlock()
-			}()
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
-			if nb, err := r.fetchChunk(ctx, next); err == nil {
-				r.mu.Lock()
-				if !r.closed {
-					r.chunks[next] = nb
-				}
-				r.mu.Unlock()
-			}
+			_, _ = r.chunk(ctx, next)
 		}()
 	}
 	return b, nil

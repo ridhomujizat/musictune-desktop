@@ -51,8 +51,8 @@ var (
 		Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/",
 	}
 	profileVisionOS = clientProfile{
-		Name: "VISIONOS", Version: "0.1", ClientID: "101",
-		UserAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+		Name: "VISIONOS", Version: "1.02", ClientID: "101",
+		UserAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
 		OSName:    "visionOS", OSVersion: "1.3.21O771", DeviceMake: "Apple", DeviceModel: "RealityDevice14,1",
 		Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/",
 	}
@@ -355,8 +355,13 @@ func (it *InnerTube) Stream(ctx context.Context, videoID string) (StreamInfo, er
 	// hands out URLs that only serve the first 1 MiB (the rest is HTTP
 	// 403), which cuts songs off after about a minute, so it is only a
 	// fallback checked by rangeAccessible below.
-	profiles := []clientProfile{profileVisionOS, profileAndroidVR, profileAndroidVR143}
+	// VISIONOS first: its URLs serve the whole file. A fresh resolve may
+	// mint a URL whose session is limited to the first megabyte, so the
+	// boundary probe screens it and the request is retried for a better
+	// URL; the VR clients are fallbacks checked the same way.
+	profiles := []clientProfile{profileVisionOS, profileVisionOS, profileVisionOS, profileAndroidVR, profileAndroidVR143}
 	var lastErr error
+	var fallback *StreamInfo
 	for _, p := range profiles {
 		body := map[string]any{
 			"videoId":        videoID,
@@ -389,14 +394,23 @@ func (it *InnerTube) Stream(ctx context.Context, videoID string) (StreamInfo, er
 			lastErr = fmt.Errorf("video %s: %s %s", videoID, pr.PlayabilityStatus.Status, pr.PlayabilityStatus.Reason)
 			continue
 		}
-		if info, ok := pickAudioFormat(pr.StreamingData.AdaptiveFormats, p.UserAgent); ok {
+		if info, ok := pickAudioFormat(pr.StreamingData.AdaptiveFormats, p.UserAgent, p.Origin, p.Referer); ok {
 			if rangeAccessible(ctx, info) {
 				return info, nil
+			}
+			if p.Name == "VISIONOS" && fallback == nil {
+				// Even a URL that only serves its first megabyte can start
+				// the song; a mid-stream refusal resumes on a fresh URL.
+				f := info
+				fallback = &f
 			}
 			lastErr = fmt.Errorf("video %s: URL stream hanya melayani sebagian file", videoID)
 			continue
 		}
 		lastErr = fmt.Errorf("video %s: tidak ada format audio yang bisa diputar", videoID)
+	}
+	if fallback != nil {
+		return *fallback, nil
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("video %s: stream tidak ditemukan", videoID)
@@ -410,7 +424,7 @@ func pickAudioFormat(formats []struct {
 	Bitrate       int    `json:"bitrate"`
 	URL           string `json:"url"`
 	ContentLength string `json:"contentLength"`
-}, userAgent string) (StreamInfo, bool) {
+}, userAgent, origin, referer string) (StreamInfo, bool) {
 	type candidate struct {
 		itag, bitrate int
 		mime, url     string
@@ -442,30 +456,69 @@ func pickAudioFormat(formats []struct {
 	if best == nil {
 		return StreamInfo{}, false
 	}
-	return StreamInfo{URL: best.url, Itag: best.itag, MimeType: best.mime, Bitrate: best.bitrate, Size: best.size, UserAgent: userAgent}, true
+	return StreamInfo{URL: best.url, Itag: best.itag, MimeType: best.mime, Bitrate: best.bitrate, Size: best.size, UserAgent: userAgent, Origin: origin, Referer: referer}, true
 }
 
 // rangeAccessible checks that a stream URL serves bytes past the first
 // megabyte: some clients (ANDROID_VR) return URLs YouTube only lets a
 // player read the first ~1 MiB of, which would cut a song off midway.
 func rangeAccessible(ctx context.Context, info StreamInfo) bool {
-	if info.Size > 0 && info.Size <= 1<<20 {
-		return true
+	// Read a real window past the first megabyte, as a song will: some
+	// URLs serve the opening megabyte to anybody and refuse the rest with
+	// 403, which would cut playback off about a minute in. The headers are
+	// the ones the media fetch will use, and the bytes have to arrive.
+	start := int64(1 << 20)
+	if info.Size > 0 && info.Size <= start+64<<10 {
+		start = 0
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, info.URL, nil)
+	end := start + 64<<10 - 1
+	if info.Size > 0 && end >= info.Size {
+		end = info.Size - 1
+	}
+	pctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(pctx, http.MethodGet, info.URL, nil)
 	if err != nil {
 		return false
 	}
-	if info.UserAgent != "" {
-		req.Header.Set("User-Agent", info.UserAgent)
-	}
-	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", 1<<20, (1<<20)+1))
+	setMediaHeaders(req, info)
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return false
 	}
-	resp.Body.Close()
-	return resp.StatusCode == http.StatusPartialContent || resp.StatusCode == http.StatusOK
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
+		return false
+	}
+	buf := make([]byte, 16<<10)
+	got, _ := io.ReadFull(io.LimitReader(resp.Body, int64(len(buf))), buf)
+	return got >= 8<<10
+}
+
+// parseClientTag reads the client (`c=`) a googlevideo URL says minted it.
+func parseClientTag(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || !strings.HasSuffix(u.Host, "googlevideo.com") {
+		return ""
+	}
+	return strings.ToUpper(u.Query().Get("c"))
+}
+
+// setMediaHeaders dresses a media fetch as the client that minted the URL:
+// googlevideo compares the User-Agent, Origin and Referer against the URL
+// and throttles or refuses a mismatch with 403.
+func setMediaHeaders(req *http.Request, info StreamInfo) {
+	if info.UserAgent != "" {
+		req.Header.Set("User-Agent", info.UserAgent)
+	}
+	if info.Origin != "" {
+		req.Header.Set("Origin", info.Origin)
+	}
+	if info.Referer != "" {
+		req.Header.Set("Referer", info.Referer)
+	}
+	req.Header.Set("Accept-Encoding", "identity")
 }
 
 // Account asks the account menu who the cookie signs in as.

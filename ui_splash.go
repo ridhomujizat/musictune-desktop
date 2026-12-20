@@ -53,7 +53,7 @@ func (a *app) lyricsSplash() {
 	bg := ui.Column().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.ZIndex(50))
 	bg.Draw(func(p *ui.Painter, r ui.Rect) {
 		c := a.accent.Peek()
-		p.FillGradient(r, ui.LinearGradient{From: shade(c, 1.0), To: shade(c, 0.5), Angle: 160}, 0)
+		p.FillGradient(r, ui.LinearGradient{From: shade(c, 0.6), To: shade(c, 0.24), Angle: 160}, 0)
 	})
 	ui.Effect(func() {
 		a.accent.Get()
@@ -213,7 +213,19 @@ func (a *app) splashLyricLine(l LyricLine, lyr *ui.Async[Lyrics]) {
 		}).
 		Children(func() {
 			ui.Text(l.Text).Style(
-				s.FontSize(30), s.LineHeight(1.3), s.TextAlign(s.Center),
+				// The line being sung is larger than the rest; plain,
+				// unsynced lyrics keep one calm size.
+				s.FontSize(func() float32 {
+					got := lyr.Get()
+					if !got.Synced {
+						return 28
+					}
+					if active() {
+						return 40
+					}
+					return 24
+				}),
+				s.LineHeight(1.28), s.TextAlign(s.Center),
 				s.FontWeight(s.Medium),
 				ui.Animate(&ui.Transition{Animation: splashLineAnim, Colors: true, Opacity: true, Pose: true}),
 				s.When(func() bool { return active() }, s.FontWeight(s.Bold)),
@@ -223,7 +235,7 @@ func (a *app) splashLyricLine(l LyricLine, lyr *ui.Async[Lyrics]) {
 						if active() {
 							return s.Hex("#ffffff")
 						}
-						return s.RGBA(255, 255, 255, 0.52)
+						return s.RGBA(255, 255, 255, 0.46)
 					}
 					return s.RGBA(255, 255, 255, 0.86)
 				}),

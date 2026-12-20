@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -604,6 +605,45 @@ func TestScrollBarShowsOnlyWhileScrolling(t *testing.T) {
 	}
 	if errs := tt.Untracked(); len(errs) > 0 {
 		t.Errorf("untracked signal reads at %v", errs)
+	}
+}
+
+func TestRangeReaderSendsMediaHeaders(t *testing.T) {
+	payload := make([]byte, 2048)
+	for i := range payload {
+		payload[i] = byte(i)
+	}
+	var bad atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Header.Get("User-Agent") != "UA-1" || req.Header.Get("Origin") != "https://www.youtube.com" ||
+			req.Header.Get("Referer") != "https://www.youtube.com/" || req.Header.Get("Accept-Encoding") != "identity" {
+			bad.Add(1)
+		}
+		if req.Header.Get("Range") == "bytes=0-0" {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-0/%d", len(payload)))
+			w.WriteHeader(http.StatusPartialContent)
+			w.Write(payload[:1])
+			return
+		}
+		// A refused URL is not retried: the player resolves a fresh one.
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	info := StreamInfo{URL: srv.URL, Size: int64(len(payload)), UserAgent: "UA-1", Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/"}
+	rr, err := newRangeReader(context.Background(), info)
+	if err != nil {
+		t.Fatalf("newRangeReader: %v", err)
+	}
+	defer rr.Close()
+	start := time.Now()
+	if _, err := io.ReadAll(rr); err == nil {
+		t.Fatalf("read of a refused URL should fail")
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("refused chunk retried for %v; should fail at once", time.Since(start))
+	}
+	if bad.Load() > 0 {
+		t.Errorf("media request missing headers on %d requests", bad.Load())
 	}
 }
 

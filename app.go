@@ -109,7 +109,10 @@ type app struct {
 	reader  *rangeReader
 	playGen atomic.Int64
 	durSec  float64
-	seeking atomic.Bool
+	// prematureResumes counts how many times the current track has been
+	// picked up after its stream broke off mid-song.
+	prematureResumes int
+	seeking          atomic.Bool
 
 	nextQueueID atomic.Int64
 

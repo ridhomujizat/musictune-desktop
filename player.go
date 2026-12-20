@@ -159,27 +159,46 @@ func (a *app) stopPlayer() {
 	}
 }
 
-// startCurrent resolves and starts the current song's stream in the
-// background.
+// startCurrent resolves and starts the current song from the beginning.
 func (a *app) startCurrent() {
+	a.startCurrentFrom(0)
+}
+
+// startCurrentFrom resolves the current song and starts it at sec: from
+// the top for a fresh track, or where it broke off when a stream URL died
+// mid-song (a fresh URL is resolved then, not the old one reused).
+func (a *app) startCurrentFrom(sec float64) {
 	song := a.current.Peek()
 	if song.VideoID == "" {
 		return
 	}
-	a.recordRecent(song)
+	resuming := sec > 0
+	if !resuming {
+		a.recordRecent(song)
+		a.mu.Lock()
+		a.prematureResumes = 0
+		a.mu.Unlock()
+	}
 	gen := a.playGen.Add(1)
 	a.stopPlayer()
 	a.playing.Set(false)
 	a.buffering.Set(true)
 	a.errMsg.Set("")
-	a.wave.Set(nil)
-	// The lyrics splash wears the cover's colour.
-	a.post(func() { go a.loadAccent(gen, coverURL(song)) })
-	a.position.Set(0)
-	a.seekFrac.Set(0)
-	a.duration.Set(float64(song.Duration))
+	if !resuming {
+		a.wave.Set(nil)
+		// The lyrics splash wears the cover's colour.
+		a.post(func() { go a.loadAccent(gen, coverURL(song)) })
+	}
+	a.position.Set(sec)
+	durInit := float64(song.Duration)
+	fracInit := 0.0
+	if durInit > 0 {
+		fracInit = math.Min(1, sec/durInit)
+	}
+	a.seekFrac.Set(fracInit)
+	a.duration.Set(durInit)
 	a.mu.Lock()
-	a.durSec = float64(song.Duration)
+	a.durSec = durInit
 	a.mu.Unlock()
 	vol := a.volume.Peek()
 	go func() {
@@ -191,7 +210,9 @@ func (a *app) startCurrent() {
 			return
 		}
 		// Draw the real waveform from the audio while it loads.
-		go a.computeWaveform(gen, song.VideoID, info)
+		if !resuming {
+			go a.computeWaveform(gen, song.VideoID, info)
+		}
 		rr, err := newRangeReader(ctx, info)
 		if err != nil {
 			a.playFailed(gen, err)
@@ -209,6 +230,9 @@ func (a *app) startCurrent() {
 			_ = rr.Close()
 			return
 		}
+		if resuming {
+			pl.Seek(time.Duration(sec * float64(time.Second)))
+		}
 		dsec := pl.Duration().Seconds()
 		if dsec <= 0 {
 			dsec = float64(song.Duration)
@@ -224,25 +248,25 @@ func (a *app) startCurrent() {
 		a.reader = rr
 		a.durSec = dsec
 		a.mu.Unlock()
-		resumes := 0
 		pl.OnEnd(func() {
 			a.post(func() {
 				if a.playGen.Load() != gen {
 					return
 				}
-				// A stream that broke off mid-song (a dropped chunk, not
-				// the real end) picks up where it stopped instead of
-				// jumping to the next song.
+				// A stream that broke off mid-song (a refused or dropped
+				// chunk, not the real end) resolves a fresh URL and picks
+				// up where it stopped instead of jumping to the next song.
 				if err := pl.Err(); err != nil {
 					a.mu.Lock()
 					dur := a.durSec
+					resumes := a.prematureResumes
 					a.mu.Unlock()
 					pos := pl.Position().Seconds()
-					if dur > 0 && pos < dur-1.5 && resumes < 4 {
-						resumes++
-						pl.Seek(time.Duration(pos * float64(time.Second)))
-						pl.Play()
-						a.playing.Set(true)
+					if dur > 0 && pos < dur-1.5 && resumes < 8 {
+						a.mu.Lock()
+						a.prematureResumes++
+						a.mu.Unlock()
+						a.startCurrentFrom(pos)
 						return
 					}
 				}

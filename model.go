@@ -115,6 +115,8 @@ type StreamInfo struct {
 	Bitrate   int
 	Size      int64
 	UserAgent string
+	Origin    string
+	Referer   string
 }
 
 // AccountInfo is who is signed in, with their profile picture when known.
