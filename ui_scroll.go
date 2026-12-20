@@ -99,11 +99,11 @@ func (a *app) scrollAreaThumb(key string, thumb s.Color, content func()) ui.Elem
 
 // scrollRow is a horizontally scrolling row, as the shelves are, whose
 // overlay bar only shows while it scrolls.
-func (a *app) scrollRow(key string, content func()) ui.Element {
+func (a *app) scrollRow(key string, rowStyle s.Attr, content func()) ui.Element {
 	sb := a.scrollBarFor(key)
 	var box ui.Element
 	return ui.Box().Ref(&box).Style(s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Overflow(s.ScrollX)).Scrollbars(false).
+		ui.Row().Style(s.Width(s.Fill), s.Overflow(s.ScrollX), rowStyle).Scrollbars(false).
 			TrackScroll(sb.st).
 			OnScroll(func(ev ui.ScrollEvent) bool {
 				a.flashScrollBar(sb)

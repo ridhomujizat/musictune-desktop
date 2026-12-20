@@ -21,12 +21,12 @@ var (
 // homeChipsRow is the row of category chips that filter the home feed.
 func (a *app) homeChipsRow(home *ui.Async[HomePage]) {
 	ui.Show(func() bool { return len(home.Get().Chips) > 0 }, func() {
-		a.scrollRow("home-chips", func() {
+		a.scrollRow("home-chips", s.Of(s.Gap(8), s.PaddingBottom(4), s.Align(s.Center)), func() {
 			a.chipPill(Chip{Title: "Semua"})
 			ui.For(func() []Chip { return home.Get().Chips }, func(c Chip) string { return c.Title }, func(c Chip) {
 				a.chipPill(c)
 			})
-		}).Style(s.Gap(8), s.PaddingBottom(4), s.Align(s.Center))
+		})
 	})
 }
 

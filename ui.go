@@ -402,11 +402,11 @@ func (a *app) shelfView(sh Shelf) {
 			ui.Text(sh.Title).Style(sectionTitle, s.Grow(1), s.SingleLine(true))
 			ui.Button("See all").OnClick(func() { a.openShelfAll(sh) }).Style(seeAllBtn)
 		})
-		a.scrollRow("shelf:"+sh.UID, func() {
+		a.scrollRow("shelf:"+sh.UID, s.Of(s.Gap(16), s.PaddingBottom(8), s.Align(s.Start)), func() {
 			for _, it := range sh.Items {
 				a.card(it)
 			}
-		}).Style(s.Gap(16), s.PaddingBottom(8), s.Align(s.Start))
+		})
 	})
 }
 
@@ -693,11 +693,11 @@ func (a *app) browsePage(r route) {
 									if sh.Title != "" {
 										ui.Text(sh.Title).Style(sectionTitle)
 									}
-									a.scrollRow("browse-shelf:"+sh.UID, func() {
+									a.scrollRow("browse-shelf:"+sh.UID, s.Of(s.Gap(16), s.PaddingBottom(8), s.Align(s.Start)), func() {
 										for _, it := range sh.Items {
 											a.card(it)
 										}
-									}).Style(s.Gap(16), s.PaddingBottom(8), s.Align(s.Start))
+									})
 								})
 							})
 						})
