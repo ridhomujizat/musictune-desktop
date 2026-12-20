@@ -211,28 +211,66 @@ func quitBrowser(p *os.Process) {
 	_ = p.Signal(syscall.SIGTERM)
 }
 
+// signInProfile is where the sign-in browser keeps its profile: in the
+// app's data, so the session can be renewed from it later, as a browser
+// renews its own; a temporary one when the app has no data folder.
+func (a *app) signInProfile() (string, error) {
+	if a.store != nil && a.store.dir != "" {
+		dir := filepath.Join(a.store.dir, "signin-profile")
+		return dir, os.MkdirAll(dir, 0o700)
+	}
+	return os.MkdirTemp("", "archivetune-signin-*")
+}
+
+// removeSignInProfile deletes the kept sign-in profile, on sign-out.
+func (a *app) removeSignInProfile() {
+	if a.store == nil || a.store.dir == "" {
+		return
+	}
+	a.profileMu.Lock()
+	defer a.profileMu.Unlock()
+	removeProfile(filepath.Join(a.store.dir, "signin-profile"))
+}
+
+func removeProfile(dir string) {
+	// Give Chromium helpers a moment to release files.
+	for i := 0; i < 6; i++ {
+		if os.RemoveAll(dir) == nil {
+			return
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+}
+
 func (a *app) runBrowserLogin(ctx context.Context, cancel context.CancelFunc, browser signInBrowser) {
 	defer cancel()
-	profile, err := os.MkdirTemp("", "archivetune-signin-*")
+	a.profileMu.Lock()
+	defer a.profileMu.Unlock()
+	profile, err := a.signInProfile()
 	if err != nil {
 		a.browserLoginFailed(err)
 		return
 	}
+	// Every sign-in starts from an empty profile.
+	removeProfile(profile)
+	if err := os.MkdirAll(profile, 0o700); err != nil {
+		a.browserLoginFailed(err)
+		return
+	}
+	ok := false
 	defer func() {
-		// Give Chromium helpers a moment to release files before cleanup.
-		for i := 0; i < 6; i++ {
-			if os.RemoveAll(profile) == nil {
-				return
-			}
-			time.Sleep(150 * time.Millisecond)
+		if !ok {
+			removeProfile(profile)
 		}
 	}()
 
 	// Pass 1: the ordinary browser in a fresh profile, with no DevTools or
 	// automation flags, so Google treats it as a normal browser and
-	// passkeys, Touch ID and 2FA work.
+	// passkeys, Touch ID and 2FA work. Device-bound sessions are off, so
+	// the cookies keep working outside this browser.
 	signIn := exec.CommandContext(ctx, browser.Path,
 		"--user-data-dir="+profile,
+		"--disable-features="+unboundSessionFeatures,
 		"--disable-background-mode",
 		"--disable-sync",
 		"--no-first-run",
@@ -296,18 +334,21 @@ wait:
 	}
 
 	// Pass 2: the same profile, headless, reads the cookies over DevTools.
-	a.readCookiesHeadless(ctx, browser, profile)
+	ok = a.readCookiesHeadless(ctx, browser, profile)
 }
 
-func (a *app) readCookiesHeadless(ctx context.Context, browser signInBrowser, profile string) {
-	a.post(func() {
-		if a.browserWaiting.Peek() {
-			a.browserPhase.Set("reading")
-		}
-	})
+// unboundSessionFeatures are the browser features that bind a Google
+// session to the browser that made it; with them on, the cookies the app
+// takes stop working within hours.
+const unboundSessionFeatures = "EnableBoundSessionCredentials,DeviceBoundSessions"
+
+// headlessCookies runs the browser headless on profile, opening page, and
+// returns the profile's YouTube cookie: the first complete one accept takes
+// (any complete one when accept is nil), polling until wait runs out.
+func headlessCookies(ctx context.Context, browser signInBrowser, profile, page string, accept func(string) bool, wait time.Duration) (string, bool, error) {
 	portFile := filepath.Join(profile, "DevToolsActivePort")
 	_ = os.Remove(portFile)
-	reader := exec.CommandContext(ctx, browser.Path,
+	cmd := exec.CommandContext(ctx, browser.Path,
 		"--user-data-dir="+profile,
 		"--headless=new",
 		"--disable-background-mode",
@@ -318,70 +359,100 @@ func (a *app) readCookiesHeadless(ctx context.Context, browser signInBrowser, pr
 		"--remote-allow-origins=*",
 		"--no-first-run",
 		"--no-default-browser-check",
-		"about:blank",
+		page,
 	)
-	if err := reader.Start(); err != nil {
-		a.browserLoginFailed(fmt.Errorf("tidak bisa membaca sesi %s: %w", browser.Name, err))
-		return
+	if err := cmd.Start(); err != nil {
+		return "", false, fmt.Errorf("tidak bisa menjalankan %s: %w", browser.Name, err)
 	}
 	done := make(chan struct{})
 	go func() {
-		_ = reader.Wait()
+		_ = cmd.Wait()
 		close(done)
 	}()
-	readerDone := false
+	exited := false
 	defer func() {
-		if !readerDone {
-			_ = reader.Process.Kill()
+		if !exited {
+			_ = cmd.Process.Kill()
 			<-done
 		}
 	}()
 
 	wsURL, err := waitDevToolsEndpoint(ctx, portFile, done)
 	if err != nil {
-		a.browserLoginFailed(err)
-		return
+		return "", false, err
 	}
 	sock, err := dialCDP(ctx, wsURL)
 	if err != nil {
-		a.browserLoginFailed(err)
-		return
+		return "", false, err
 	}
 	defer sock.Close()
 	stopClose := context.AfterFunc(ctx, sock.Close)
 	defer stopClose()
 
+	interval := 500 * time.Millisecond
+	if accept != nil {
+		interval = 2 * time.Second
+	}
+	deadline := time.Now().Add(wait)
 	var cookie string
-	for attempt := 0; attempt < 15; attempt++ {
+	accepted := false
+	tried := ""
+	for {
 		if cookies, cerr := cdpGetCookies(sock); cerr == nil {
-			cookie = cookieHeaderFromCDPCookies(cookies)
-			if hasCompleteLoginCookie(cookie) {
-				break
+			if c := cookieHeaderFromCDPCookies(cookies); hasCompleteLoginCookie(c) {
+				cookie = c
+				if accept == nil {
+					accepted = true
+				} else if c != tried {
+					tried = c
+					accepted = accept(c)
+				}
+				if accepted {
+					break
+				}
 			}
+		}
+		if time.Now().After(deadline) {
+			break
 		}
 		select {
 		case <-ctx.Done():
-			a.browserLoginFailed(ctx.Err())
-			return
-		case <-time.After(500 * time.Millisecond):
+			return "", false, ctx.Err()
+		case <-time.After(interval):
 		}
 	}
 	cdpCloseBrowser(sock)
 	sock.Close()
 	select {
 	case <-done:
-		readerDone = true
+		exited = true
 	case <-time.After(3 * time.Second):
+	}
+	return cookie, accepted, nil
+}
+
+// readCookiesHeadless reads the cookies the sign-in left in profile and
+// signs the app in with them; it reports whether it did.
+func (a *app) readCookiesHeadless(ctx context.Context, browser signInBrowser, profile string) bool {
+	a.post(func() {
+		if a.browserWaiting.Peek() {
+			a.browserPhase.Set("reading")
+		}
+	})
+	cookie, _, err := headlessCookies(ctx, browser, profile, "about:blank", nil, 7500*time.Millisecond)
+	if err != nil {
+		a.browserLoginFailed(err)
+		return false
 	}
 	if !hasCompleteLoginCookie(cookie) {
 		a.browserLoginFailed(fmt.Errorf("belum ada sesi YouTube Music yang login di %s. Coba lagi dan selesaikan login Google sampai halaman YouTube Music terbuka", browser.Name))
-		return
+		return false
 	}
 
 	vctx, vcancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer vcancel()
 	info, ierr := verifyYouTubeCookie(vctx, cookie)
-	expired := ierr != nil
+	expired := errors.Is(ierr, errNotSignedIn)
 	if strings.TrimSpace(info.Name) == "" {
 		info.Name = "Akun YouTube Music"
 	}
@@ -389,6 +460,48 @@ func (a *app) readCookiesHeadless(ctx context.Context, browser signInBrowser, pr
 		a.finishBrowserLogin(cookie, info)
 		a.sessionExpired.Set(expired)
 	})
+	return true
+}
+
+// renewSession takes fresh cookies from the kept sign-in profile: the
+// browser opens YouTube Music headless, where Google renews the session
+// as it does for any browser, and the app uses the cookies once YouTube
+// takes them again. Nothing shows; no sign-in is asked.
+func (a *app) renewSession(ctx context.Context) (string, AccountInfo, error) {
+	if a.store == nil || a.store.dir == "" {
+		return "", AccountInfo{}, errors.New("tidak ada profil login tersimpan")
+	}
+	profile := filepath.Join(a.store.dir, "signin-profile")
+	if _, err := os.Stat(filepath.Join(profile, "Default", "Cookies")); err != nil {
+		return "", AccountInfo{}, errors.New("tidak ada profil login tersimpan")
+	}
+	browser, found := findSignInBrowser()
+	if !found {
+		return "", AccountInfo{}, errors.New("browser login tidak ditemukan")
+	}
+	if !a.profileMu.TryLock() {
+		return "", AccountInfo{}, errors.New("profil login sedang dipakai")
+	}
+	defer a.profileMu.Unlock()
+	var info AccountInfo
+	accept := func(c string) bool {
+		vctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		got, err := verifyYouTubeCookie(vctx, c)
+		if err != nil {
+			return false
+		}
+		info = got
+		return true
+	}
+	cookie, ok, err := headlessCookies(ctx, browser, profile, "https://music.youtube.com/", accept, 30*time.Second)
+	if err != nil {
+		return "", AccountInfo{}, err
+	}
+	if !ok {
+		return "", AccountInfo{}, errNotSignedIn
+	}
+	return cookie, info, nil
 }
 
 // finishBrowserLogin stores the session the browser signed in with.

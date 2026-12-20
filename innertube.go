@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -541,8 +542,12 @@ func (it *InnerTube) Account(ctx context.Context) (AccountInfo, error) {
 			return AccountInfo{Name: name, Email: email, Thumbnail: thumbFrom(header)}, nil
 		}
 	}
-	return AccountInfo{}, fmt.Errorf("cookie tidak valid atau belum login ke YouTube Music")
+	return AccountInfo{}, errNotSignedIn
 }
+
+// errNotSignedIn is YouTube answering that the cookie signs no one in, as
+// opposed to a request that failed on the way.
+var errNotSignedIn = errors.New("cookie tidak valid atau belum login ke YouTube Music")
 
 // lyricsBrowseEndpoint returns the "MPLYt…" browse endpoint of a track's
 // lyrics, read from the next (watch next) response.

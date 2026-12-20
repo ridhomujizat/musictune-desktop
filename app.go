@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -107,6 +108,7 @@ type app struct {
 	mu         sync.Mutex
 	pl         *audio.Player
 	reader     *rangeReader
+	media      *mediaSource // the current song's bytes, kept across resumes
 	playCancel context.CancelFunc
 	playGen    atomic.Int64
 	durSec     float64
@@ -137,6 +139,8 @@ type app struct {
 	// Browser sign-in (Chrome/Edge/Brave login, cookies read through the
 	// DevTools protocol), guarded by browserMu.
 	browserMu      sync.Mutex
+	profileMu      sync.Mutex // one browser at a time on the sign-in profile
+	sessionBusy    atomic.Bool
 	browserCancel  context.CancelFunc
 	browserWaiting *ui.Signal[bool]
 	browserName    *ui.Signal[string]
@@ -624,6 +628,7 @@ func (a *app) logout() {
 	a.cancelBrowserLogin()
 	a.persist()
 	a.authChanged()
+	go a.removeSignInProfile()
 	// Sign the webview session out too, so the next Google login starts
 	// fresh. Unit tests have no window and no webview session.
 	if a.win != nil {
@@ -634,19 +639,38 @@ func (a *app) logout() {
 	}
 }
 
-// refreshAccount updates the signed-in account's name, email and Google
-// profile picture from the account menu, so logins saved before the
-// picture existed get it too.
+// refreshAccount checks the saved session and updates the account's name,
+// email and picture from the account menu. When YouTube no longer takes
+// the cookie, the session is renewed from the kept sign-in profile in the
+// background; only when that fails too does the app say the session ended.
+// A request that fails on the way (offline, a timeout) changes nothing.
 func (a *app) refreshAccount() {
 	client := a.it
-	if client == nil || !client.HasAuth() {
+	if client == nil || !client.HasAuth() || !a.sessionBusy.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
+		defer a.sessionBusy.Store(false)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
 		info, err := client.Account(ctx)
-		if err != nil {
+		cancel()
+		if err != nil && errors.Is(err, errNotSignedIn) {
+			rctx, rcancel := context.WithTimeout(context.Background(), 60*time.Second)
+			cookie, rinfo, rerr := a.renewSession(rctx)
+			rcancel()
+			if rerr == nil {
+				a.post(func() {
+					if !a.loggedIn.Peek() {
+						return // signed out meanwhile
+					}
+					client.SetCookie(cookie)
+					a.cookie.Set(cookie)
+					a.sessionExpired.Set(false)
+					a.applyAccount(rinfo)
+					a.authChanged()
+				})
+				return
+			}
 			// The saved cookie no longer signs in, so the pages fall back
 			// to the public content: say so instead of hiding it.
 			a.post(func() {
@@ -656,18 +680,38 @@ func (a *app) refreshAccount() {
 			})
 			return
 		}
+		if err != nil {
+			return
+		}
 		a.post(func() {
 			a.sessionExpired.Set(false)
-			if info.Name != "" {
-				a.accountName.Set(info.Name)
-			}
-			if info.Email != "" {
-				a.accountEmail.Set(info.Email)
-			}
-			if info.Thumbnail != "" {
-				a.accountAvatar.Set(info.Thumbnail)
-			}
-			a.persist()
+			a.applyAccount(info)
 		})
+	}()
+}
+
+// applyAccount shows and saves what the account menu says of the account.
+func (a *app) applyAccount(info AccountInfo) {
+	if info.Name != "" {
+		a.accountName.Set(info.Name)
+	}
+	if info.Email != "" {
+		a.accountEmail.Set(info.Email)
+	}
+	if info.Thumbnail != "" {
+		a.accountAvatar.Set(info.Thumbnail)
+	}
+	a.persist()
+}
+
+// keepSession checks the session every half hour while the app runs, so
+// it is renewed before the pages fall back to public content.
+func (a *app) keepSession() {
+	go func() {
+		t := time.NewTicker(30 * time.Minute)
+		defer t.Stop()
+		for range t.C {
+			a.post(a.refreshAccount)
+		}
 	}()
 }

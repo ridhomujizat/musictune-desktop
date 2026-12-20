@@ -15,7 +15,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,7 +39,10 @@ type fakeService struct {
 }
 
 func (f *fakeService) Home(ctx context.Context, params string) (HomePage, error) {
-	return f.home, nil
+	// A fresh page per call, as the network gives: callers edit it in place.
+	page := f.home
+	page.Shelves = slices.Clone(page.Shelves)
+	return page, nil
 }
 func (f *fakeService) Explore(ctx context.Context) (ExplorePage, error)    { return f.explore, nil }
 func (f *fakeService) MoodsGenres(ctx context.Context) ([]NavGroup, error) { return f.moods, nil }
@@ -951,5 +956,110 @@ func TestReloginRefetchesHome(t *testing.T) {
 	settle(tt)
 	if !tt.HasText("Shelf Publik") {
 		t.Errorf("home not refetched after logout, texts %q", tt.Texts())
+	}
+}
+
+// rangeServer serves payload by byte range; refuse reports whether a range
+// request for path should get 403.
+func rangeServer(payload []byte, hits *sync.Map, refuse func(path string, from int) bool) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var from, to int
+		fmt.Sscanf(req.Header.Get("Range"), "bytes=%d-%d", &from, &to)
+		if req.Header.Get("Range") != "bytes=0-0" {
+			if refuse(req.URL.Path, from) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			if hits != nil {
+				n, _ := hits.LoadOrStore(from, new(atomic.Int32))
+				n.(*atomic.Int32).Add(1)
+			}
+		}
+		to = min(to, len(payload)-1)
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, to, len(payload)))
+		w.WriteHeader(http.StatusPartialContent)
+		w.Write(payload[from : to+1])
+	}))
+}
+
+// A stream URL refused partway through the song is renewed and the bytes
+// come in whole: the song holds for a moment instead of ending.
+func TestMediaSourceRenewsRefusedURL(t *testing.T) {
+	payload := make([]byte, 3*(1<<20)+77)
+	for i := range payload {
+		payload[i] = byte(i*5 + i/300)
+	}
+	srv := rangeServer(payload, nil, func(path string, from int) bool {
+		return path == "/old" && from >= 1<<20
+	})
+	defer srv.Close()
+	m, err := openMediaSource(context.Background(), "vid", StreamInfo{URL: srv.URL + "/old", Itag: 140})
+	if err != nil {
+		t.Fatalf("openMediaSource: %v", err)
+	}
+	var renewed atomic.Int32
+	m.renew = func(context.Context) (StreamInfo, error) {
+		renewed.Add(1)
+		return StreamInfo{URL: srv.URL + "/new", Itag: 140, Size: int64(len(payload))}, nil
+	}
+	rr := m.newReader()
+	defer rr.Close()
+	m.startDownload()
+	got, err := io.ReadAll(rr)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("payload mismatch: %d bytes of %d", len(got), len(payload))
+	}
+	if renewed.Load() == 0 {
+		t.Errorf("refused URL was never renewed")
+	}
+	if !m.complete() {
+		t.Errorf("source not complete after the whole read")
+	}
+}
+
+// The player, the waveform and the background download share one source:
+// every chunk is asked of the server once.
+func TestMediaSourceFetchesEachChunkOnce(t *testing.T) {
+	payload := make([]byte, 4*(1<<20)+9)
+	for i := range payload {
+		payload[i] = byte(i ^ i>>9)
+	}
+	var hits sync.Map
+	srv := rangeServer(payload, &hits, func(string, int) bool { return false })
+	defer srv.Close()
+	m, err := openMediaSource(context.Background(), "vid", StreamInfo{URL: srv.URL})
+	if err != nil {
+		t.Fatalf("openMediaSource: %v", err)
+	}
+	m.hold()
+	defer m.release()
+	m.startDownload()
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rr := m.newReader()
+			defer rr.Close()
+			got, err := io.ReadAll(rr)
+			if err != nil || !bytes.Equal(got, payload) {
+				t.Errorf("reader %d: err=%v len=%d", i, err, len(got))
+			}
+		}()
+	}
+	wg.Wait()
+	chunks := 0
+	hits.Range(func(k, v any) bool {
+		chunks++
+		if n := v.(*atomic.Int32).Load(); n != 1 {
+			t.Errorf("range from %v fetched %d times", k, n)
+		}
+		return true
+	})
+	if chunks != 5 {
+		t.Errorf("fetched %d distinct chunks, want 5", chunks)
 	}
 }

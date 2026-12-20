@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math"
 	"math/rand/v2"
 	"time"
@@ -134,6 +135,7 @@ func (a *app) clearQueue() {
 func (a *app) stopPlayback() {
 	a.playGen.Add(1)
 	a.stopPlayer()
+	a.dropMedia("")
 	a.playing.Set(false)
 	a.buffering.Set(false)
 	a.position.Set(0)
@@ -185,6 +187,8 @@ func (a *app) startCurrentFrom(sec float64) {
 	}
 	gen := a.playGen.Add(1)
 	a.stopPlayer()
+	// Another song's download stops at once; the same song's bytes stay.
+	a.dropMedia(song.VideoID)
 	a.playing.Set(false)
 	a.buffering.Set(true)
 	a.errMsg.Set("")
@@ -210,7 +214,7 @@ func (a *app) startCurrentFrom(sec float64) {
 	go func() {
 		ctx, cancel := context.WithTimeout(playCtx, 45*time.Second)
 		defer cancel()
-		info, err := a.svc.Stream(ctx, song.VideoID)
+		media, err := a.songMedia(ctx, gen, song)
 		if a.playGen.Load() != gen {
 			return
 		}
@@ -220,19 +224,9 @@ func (a *app) startCurrentFrom(sec float64) {
 		}
 		// Draw the real waveform from the audio while it loads.
 		if !resuming {
-			go a.computeWaveform(playCtx, gen, song.VideoID, info)
+			go a.computeWaveform(playCtx, gen, song.VideoID, media)
 		}
-		rr, err := newRangeReader(ctx, info)
-		if a.playGen.Load() != gen {
-			if rr != nil {
-				_ = rr.Close()
-			}
-			return
-		}
-		if err != nil {
-			a.playFailed(gen, err)
-			return
-		}
+		rr := media.newReader()
 		pl, err := audio.OpenStream(rr)
 		if err != nil {
 			_ = rr.Close()
@@ -298,6 +292,69 @@ func (a *app) startCurrentFrom(sec float64) {
 		})
 		pl.Play()
 	}()
+}
+
+// errStalePlay is a song start overtaken by another.
+var errStalePlay = errors.New("pemutaran diganti")
+
+// dropMedia releases the kept song bytes unless they are keep's.
+func (a *app) dropMedia(keep string) {
+	a.mu.Lock()
+	m := a.media
+	if m != nil && (keep == "" || m.videoID != keep) {
+		a.media = nil
+	} else {
+		m = nil
+	}
+	a.mu.Unlock()
+	if m != nil {
+		m.release()
+	}
+}
+
+// songMedia returns the bytes of song: the kept ones when they are this
+// song's (all in already, or with a fresh URL to finish them), else a new
+// source that downloads the whole song in the background.
+func (a *app) songMedia(ctx context.Context, gen int64, song Song) (*mediaSource, error) {
+	a.mu.Lock()
+	kept := a.media
+	a.mu.Unlock()
+	if kept != nil && kept.videoID == song.VideoID && kept.complete() {
+		return kept, nil
+	}
+	info, err := a.svc.Stream(ctx, song.VideoID)
+	if err != nil {
+		return nil, err
+	}
+	if a.playGen.Load() != gen {
+		return nil, errStalePlay
+	}
+	if kept != nil && kept.videoID == song.VideoID && kept.usable(info) {
+		kept.refresh(info)
+		kept.startDownload()
+		return kept, nil
+	}
+	m, err := openMediaSource(ctx, song.VideoID, info)
+	if err != nil {
+		return nil, err
+	}
+	vid := song.VideoID
+	m.renew = func(ctx context.Context) (StreamInfo, error) { return a.svc.Stream(ctx, vid) }
+	m.hold() // the app's, until the song changes
+	a.mu.Lock()
+	if a.playGen.Load() != gen {
+		a.mu.Unlock()
+		m.release()
+		return nil, errStalePlay
+	}
+	old := a.media
+	a.media = m
+	a.mu.Unlock()
+	if old != nil {
+		old.release()
+	}
+	m.startDownload()
+	return m, nil
 }
 
 func (a *app) playFailed(gen int64, err error) {

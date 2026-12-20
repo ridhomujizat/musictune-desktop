@@ -31,6 +31,7 @@ func main() {
 		a.win = win
 		a.startTicker()
 		a.refreshAccount()
+		a.keepSession()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
