@@ -108,7 +108,8 @@ func (a *app) startBrowserLogin() {
 	}
 	browser, ok := findSignInBrowser()
 	if !ok {
-		a.loginErr.Set("Chrome, Edge, atau Brave tidak ditemukan. Pakai \"Login lewat window app\" atau tempel cookie manual.")
+		// Tanpa Chromium, pakai window webview app sebagai jalan cadangan.
+		a.openGoogleLogin()
 		return
 	}
 	a.loginErr.Set("")

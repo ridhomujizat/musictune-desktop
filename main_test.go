@@ -188,8 +188,8 @@ func TestSettingsPage(t *testing.T) {
 	if !tt.HasText("Masuk dengan Google") {
 		t.Errorf("Google login button missing, texts %q", tt.Texts())
 	}
-	if !tt.HasText("Masuk dengan cookie") {
-		t.Errorf("manual login button missing, texts %q", tt.Texts())
+	if tt.HasText("Masuk dengan cookie") || tt.HasText("Login lewat window app (cadangan)") {
+		t.Errorf("extra login doors still present, texts %q", tt.Texts())
 	}
 	if errs := tt.Untracked(); len(errs) > 0 {
 		t.Errorf("untracked signal reads at %v", errs)

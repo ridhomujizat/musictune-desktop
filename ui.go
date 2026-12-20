@@ -286,7 +286,7 @@ func (a *app) homePage() {
 									s.Background(colPanel)).Children(func() {
 									ui.Text("Sesi login YouTube Music sudah berakhir, jadi beranda masih menampilkan konten umum. Login ulang untuk memuat beranda akunmu.").
 										Style(s.FontSize(12), s.TextColor(colInk), s.Grow(1), s.MaxLines(2))
-									ui.Button("Login ulang").OnClick(func() { a.navigate(route{Page: "settings"}) }).Style(darkBtn)
+									ui.Button("Login ulang").OnClick(a.startBrowserLogin).Style(darkBtn)
 								})
 							})
 							a.homeChipsRow(home)
@@ -789,18 +789,19 @@ func (a *app) settingsPage() {
 							})
 							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 								ui.Show(func() bool { return a.sessionExpired.Get() }, func() {
-									ui.Button("Login ulang").OnClick(a.logout).Style(darkBtn)
+									ui.Button("Masuk ulang").OnClick(a.startBrowserLogin).Style(darkBtn)
 								})
-								ui.Button("Keluar").OnClick(a.logout).Style(plainBtn)
+								ui.Show(func() bool { return !a.sessionExpired.Get() }, func() {
+									ui.Button("Keluar").OnClick(a.logout).Style(plainBtn)
+								})
 							})
 						})
 					}, func() {
 						ui.Column().Style(s.Gap(10)).Children(func() {
-							ui.Text("Masuk dengan akun Google lewat Chrome/Edge/Brave (profil terpisah, jadi passkey dan 2FA jalan): login di browser sampai halaman YouTube Music terbuka, tutup window browser itu, lalu app otomatis mengambil sesinya.").
+							ui.Text("Login dengan akun Google di browser: login sampai halaman YouTube Music terbuka, lalu tutup window browser itu — app otomatis mengambil sesinya.").
 								Style(s.FontSize(13), s.TextColor(colInkMute), s.MaxWidth(560))
 							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-								ui.Button("Masuk dengan Google (buka Chrome)").OnClick(a.startBrowserLogin).Style(darkBtn)
-								ui.Button("Login lewat window app (cadangan)").OnClick(a.openGoogleLogin).Style(plainBtn)
+								ui.Button("Masuk dengan Google").OnClick(a.startBrowserLogin).Style(darkBtn)
 								ui.Show(func() bool { return a.loginBusy.Get() }, func() {
 									ui.Spinner()
 									ui.Text("Menyambungkan akun…").Style(s.FontSize(12), s.TextColor(colInkMute))
@@ -832,25 +833,6 @@ func (a *app) settingsPage() {
 								ui.Text(func() string { return a.loginErr.Get() }).
 									Style(s.FontSize(13), s.TextColor(colDanger), s.MaxWidth(560))
 							})
-							ui.Text("Tombol cadangan \"Login lewat window app\" memakai webview yang tidak bisa passkey: kalau Google meminta passkey, klik \"Try another way\" → \"Enter your password\". Untuk passkey, pakai tombol Chrome di atas.").
-								Style(s.FontSize(11), s.TextColor(colInkMute), s.MaxWidth(560))
-						})
-						ui.Divider()
-						ui.Column().Style(s.Gap(8)).Children(func() {
-							ui.Text("Atau tempel cookie YouTube Music secara manual:").
-								Style(s.FontSize(13), s.TextColor(colInkMute))
-							ui.TextArea(a.cookieDraft).Placeholder("SAPISID=…; __Secure-3PSID=…; LOGIN_INFO=…").
-								Style(s.MinHeight(80), s.Width(s.Fill))
-							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-								ui.Button(func() string {
-									if a.loginBusy.Get() {
-										return "Memeriksa…"
-									}
-									return "Masuk dengan cookie"
-								}).Disabled(func() bool { return a.loginBusy.Get() }).OnClick(a.login).Style(plainBtn)
-							})
-							ui.Text("Cara ambil: buka music.youtube.com lalu login, buka DevTools → Application → Cookies, salin cookie yang ada (SAPISID, __Secure-3PSID, LOGIN_INFO).").
-								Style(s.FontSize(12), s.TextColor(colInkMute), s.MaxWidth(560))
 						})
 					})
 				})

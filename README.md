@@ -13,7 +13,7 @@ memakai [MyGo](https://mygo.run/) — native UI Go (`package ui`), tanpa webview
 - **Antrean**: panel samping, lompat ke lagu, hapus, bersihkan.
 - **Lirik**: LrcLib (synced) & YouTube Music (timed/plain), highlight baris + auto-scroll.
 - **Disukai**: favorit lokal (tersimpan di `state.json`).
-- **Akun**: **Masuk dengan Google** ala BitChord desktop — Chrome/Edge/Brave dibuka dengan profil terpisah (passkey & 2FA jalan), login sampai halaman YouTube Music, tutup window browser, lalu app membaca cookie YouTube lewat mode headless + DevTools protocol (`Storage.getCookies`). Alternatif: login lewat window webview (cookie via `mygo.Cookies`) atau tempel cookie manual.
+- **Akun**: satu tombol **Masuk dengan Google** ala BitChord desktop — Chrome/Edge/Brave dibuka dengan profil terpisah (passkey & 2FA jalan), login sampai halaman YouTube Music, tutup window browser, lalu app membaca cookie YouTube lewat mode headless + DevTools protocol (`Storage.getCookies`). Kalau tidak ada browser Chromium terpasang, otomatis jatuh ke window webview app (cookie via `mygo.Cookies`).
 
 ## Menjalankan
 
@@ -59,6 +59,6 @@ mygo-automation open --socket /tmp/archivetune.sock
 - Belum ada continuation (playlist > ~100 lagu / hasil beranda bertambah baru sebagian).
 - Alur **Masuk dengan Google** (browser): mesinnya sudah diuji (Chrome terbuka dengan profil temp, headless + CDP membaca cookie, error bila belum login); login penuh dengan akun asli belum diuji otomatis karena butuh kredensial.
 - OAuth device flow YouTube TV pernah dicoba tapi bearer token ditolak `WEB_REMIX` (HTTP 400) sehingga beranda tidak terpersonalisasi — jalur itu dihapus.
-- Login lewat window webview: Google meminta passkey yang tidak didukung WKWebView; pakai "Try another way" → password.
+- Login lewat window webview (fallback otomatis saat tidak ada Chromium): Google meminta passkey yang tidak didukung WKWebView; pakai "Try another way" → password.
 - Format WebM/Opus & HE-AAC tidak didekode (pilih AAC-LC MP4 itag 140).
 - Belum ada equalizer, download, sponsorblock, sleep timer, Discord RPC, dsb.
