@@ -987,17 +987,14 @@ func (a *app) emptyView(msg string) {
 // ---- Right panel: Now Playing / queue / lyrics ----
 
 func (a *app) nowPlayingPanel() {
-	ui.Column().Style(s.Width(288), s.Height(s.Fill), s.MinHeight(0), s.Radius(20), s.Background(colPanel),
-		s.Margin(6, 20, 20, 4), s.PaddingTop(16), s.PaddingLeft(16), s.PaddingRight(16), s.PaddingBottom(96), s.Gap(14)).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Text(func() string {
-				if a.panelTab.Get() == 1 {
-					return "Lirik"
-				}
-				return "Now Playing"
-			}).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colInk), s.Grow(1))
+	ui.Column().Style(panelCard).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.PaddingX(2)).Children(func() {
+			ui.Text("Now Playing").Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(colInk), s.Grow(1))
 		})
-		ui.Segmented(a.panelTab, "Antrean", "Lirik").FillEqually().Style(s.Width(s.Fill))
+		ui.Row().Style(panelTabTrack).Children(func() {
+			a.panelTabButton("Antrean", 0)
+			a.panelTabButton("Lirik", 1)
+		})
 		ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Show(func() bool { return a.panelTab.Get() == 0 }, func() {
 				a.nowPlayingTab()
@@ -1009,10 +1006,10 @@ func (a *app) nowPlayingPanel() {
 }
 
 func (a *app) nowPlayingTab() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Gap(14)).Children(func() {
-		a.coverOf(func() string { return a.current.Get().Thumbnail }, 244, 244, 16).
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Gap(12)).Children(func() {
+		a.coverOf(func() string { return a.current.Get().Thumbnail }, 236, 236, 22).
 			Style(s.AlignSelf(s.Center), s.Cursor(s.CursorPointer)).OnClick(a.splashOpen)
-		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Cursor(s.CursorPointer)).
 				OnClick(a.splashOpen).Children(func() {
 				ui.Text(func() string {
@@ -1021,7 +1018,7 @@ func (a *app) nowPlayingTab() {
 						return "Belum ada lagu"
 					}
 					return sc.Title
-				}).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(colInk), s.SingleLine(true))
+				}).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(colInk), s.SingleLine(true))
 				ui.Text(func() string {
 					if msg := a.errMsg.Get(); msg != "" {
 						return msg
@@ -1031,22 +1028,29 @@ func (a *app) nowPlayingTab() {
 						return "Pilih lagu untuk mulai"
 					}
 					return sc.Artists
-				}).Style(s.FontSize(12), s.TextColor(colInkMute), s.SingleLine(true))
+				}).Style(s.FontSize(13), s.TextColor(colInkMute), s.SingleLine(true))
 			})
 			a.favButtonOf(func() Song { return a.current.Peek() })
 		})
-		ui.Text(func() string { return fmt.Sprintf("%d lagu di antrean", len(a.queue.Get())) }).
-			Style(s.FontSize(11), s.TextColor(colInkMute))
 		ui.Show(func() bool { return len(a.queue.Get()) == 0 }, func() {
-			ui.Text("Antrean kosong.").Style(s.FontSize(12), s.TextColor(colInkMute), s.PaddingY(6))
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
+				ui.Icon(iconQueue).Style(s.Width(22), s.Height(22), s.TextColor(colInkMute))
+				ui.Text("Antrean kosong.").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInk))
+				ui.Text("Pilih lagu untuk mulai memutar").Style(s.FontSize(11), s.TextColor(colInkMute))
+			})
 		}, func() {
-			ui.Column().Style(s.Gap(10), s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Row().Style(s.Align(s.Center)).Children(func() {
-					ui.Text("Up next").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colInkMute), s.Grow(1))
-					ui.Button("Bersihkan").OnClick(a.clearQueue).Style(seeAllBtn)
+			ui.Box().Style(panelRule)
+			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.Gap(1)).Children(func() {
+						ui.Text("Up next").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colInk))
+						ui.Text(func() string { return fmt.Sprintf("%d lagu di antrean", len(a.queue.Get())) }).
+							Style(s.FontSize(11), s.TextColor(colInkMute))
+					})
+					ui.Button("Bersihkan").OnClick(a.clearQueue).Style(panelClearBtn)
 				})
 				a.scrollArea("queue", func() {
-					ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.Column().Style(s.Gap(2), s.Padding(0, 2, 4, 0)).Children(func() {
 						ui.For(func() []QueueItem { return a.upNext() }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
 							a.upNextRow(q)
 						})
@@ -1072,12 +1076,12 @@ func (a *app) upNext() []QueueItem {
 }
 
 func (a *app) upNextRow(q QueueItem) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(8), s.Gap(10), s.Align(s.Center), s.Radius(12),
-		s.Hover(s.Background(colPanelHov))).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(6), s.Gap(8), s.Align(s.Center), s.Radius(14),
+		s.Hover(s.Background(colPanelHover))).Children(func() {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(10), s.Align(s.Center), s.Cursor(s.CursorPointer)).
 			OnClick(func() { a.jumpToQueueItem(q.ID) }).Children(func() {
-			a.cover(q.Song.Thumbnail, 38, 38, 8)
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
+			a.cover(q.Song.Thumbnail, 40, 40, 10)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 				ui.Text(q.Song.Title).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(colInk), s.SingleLine(true))
 				ui.Text(q.Song.Artists).Style(s.FontSize(11), s.TextColor(colInkMute), s.SingleLine(true))
 			})
@@ -1085,7 +1089,7 @@ func (a *app) upNextRow(q QueueItem) {
 				ui.Text(fmtDuration(float64(q.Song.Duration))).Style(s.FontSize(11), s.TextColor(colInkMute))
 			}
 		})
-		ui.Button("").OnClick(func() { a.removeQueueItem(q.ID) }).Style(smallIconBtn).Label("Hapus dari antrean").
+		ui.Button("").OnClick(func() { a.removeQueueItem(q.ID) }).Style(panelIconBtn).Label("Hapus dari antrean").
 			Tooltip("Hapus dari antrean").Children(func() {
 			ui.Icon(iconClose).Style(s.Width(12), s.Height(12))
 		})
@@ -1099,7 +1103,7 @@ func (a *app) lyricsTab() {
 			ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 				ui.Loading(func() { a.loadingView("Memuat lirik…") }, func() {
 					a.scrollArea("panel-lyrics", func() {
-						ui.Column().Style(s.Padding(4, 0, 8, 0), s.Gap(6), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Padding(4, 2, 10, 2), s.Gap(10), s.Width(s.Fill)).Children(func() {
 							ui.Text(func() string {
 								got := lyr.Get()
 								if got.Source != "" {
