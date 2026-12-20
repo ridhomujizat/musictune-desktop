@@ -1050,7 +1050,7 @@ func (a *app) nowPlayingTab() {
 					ui.Button("Bersihkan").OnClick(a.clearQueue).Style(panelClearBtn)
 				})
 				a.scrollArea("queue", func() {
-					ui.Column().Style(s.Gap(2), s.Padding(0, 2, 4, 0)).Children(func() {
+					ui.Column().Style(s.Gap(0), s.Padding(8, 2, 10, 0)).Children(func() {
 						ui.For(func() []QueueItem { return a.upNext() }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
 							a.upNextRow(q)
 						})
@@ -1076,8 +1076,7 @@ func (a *app) upNext() []QueueItem {
 }
 
 func (a *app) upNextRow(q QueueItem) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(6), s.Gap(8), s.Align(s.Center), s.Radius(14),
-		s.Hover(s.Background(colPanelHover))).Children(func() {
+	ui.Row().Style(queueCard).Children(func() {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(10), s.Align(s.Center), s.Cursor(s.CursorPointer)).
 			OnClick(func() { a.jumpToQueueItem(q.ID) }).Children(func() {
 			a.cover(q.Song.Thumbnail, 40, 40, 10)
@@ -1103,14 +1102,14 @@ func (a *app) lyricsTab() {
 			ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 				ui.Loading(func() { a.loadingView("Memuat lirik…") }, func() {
 					a.scrollArea("panel-lyrics", func() {
-						ui.Column().Style(s.Padding(4, 2, 10, 2), s.Gap(10), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Padding(2, 2, 10, 2), s.Gap(2), s.Width(s.Fill)).Children(func() {
 							ui.Text(func() string {
 								got := lyr.Get()
 								if got.Source != "" {
 									return "Lirik • " + got.Source
 								}
 								return "Lirik"
-							}).Style(s.FontSize(11), s.TextColor(colInkMute))
+							}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colInkMute), s.PaddingX(12), s.PaddingY(4))
 							ui.For(func() []LyricLine { return lyr.Get().Lines }, func(l LyricLine) int { return l.Index }, func(l LyricLine) {
 								a.lyricRow(l, lyr)
 							})
@@ -1140,23 +1139,23 @@ func (a *app) lyricRow(l LyricLine, lyr *ui.Async[Lyrics]) {
 		return cur == l.Index
 	}
 	var el ui.Element
-	ui.Text(l.Text).Ref(&el).Style(
-		s.FontSize(14), s.LineHeight(1.35),
+	ui.Text(l.Text).Ref(&el).Style(lyricLineStyle,
 		s.TextColor(func() s.Color {
 			got := lyr.Get()
-			if got.Synced {
-				if active() {
-					return s.Hex("#a86a12")
-				}
-				return colInkMute
+			if !got.Synced {
+				return colInk
 			}
-			return colInk
+			if active() {
+				return colInk
+			}
+			return s.RGBA(27, 24, 21, 0.42)
 		}),
+		s.When(active, lyricActiveStyle),
 	)
-	// Keep the line being sung in view.
+	// Keep the line being sung in view, gliding to it.
 	ui.Watch(active, func(on, _ bool) {
 		if on && el.Valid() {
-			el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center})
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center, Animation: &lyricScrollAnim})
 		}
 	})
 }

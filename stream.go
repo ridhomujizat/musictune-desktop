@@ -82,6 +82,38 @@ func (r *rangeReader) fetchChunk(ctx context.Context, idx int64) ([]byte, error)
 	if to >= r.size {
 		to = r.size - 1
 	}
+	want := to - from + 1
+	var lastErr error
+	// Streams sometimes answer a range with a short body or a throttle
+	// timeout: retry instead of handing the decoder a cut stream, which it
+	// takes as the end of the song.
+	for attempt := 0; attempt < 6; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Duration(attempt) * 400 * time.Millisecond):
+			}
+		}
+		b, err := r.fetchChunkOnce(ctx, from, to)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if int64(len(b)) != want {
+			lastErr = fmt.Errorf("stream chunk %d tidak lengkap: %d dari %d byte", idx, len(b), want)
+			continue
+		}
+		return b, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("stream chunk %d gagal", idx)
+	}
+	return nil, lastErr
+}
+
+// fetchChunkOnce asks for bytes from-to of the stream once.
+func (r *rangeReader) fetchChunkOnce(ctx context.Context, from, to int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
 	if err != nil {
 		return nil, err
@@ -98,7 +130,18 @@ func (r *rangeReader) fetchChunk(ctx context.Context, idx int64) ([]byte, error)
 	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("stream range HTTP %d", resp.StatusCode)
 	}
-	return io.ReadAll(resp.Body)
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusOK {
+		// The server ignored Range and sent the file from its start.
+		if int64(len(b)) <= to {
+			return nil, fmt.Errorf("stream balas HTTP 200 dengan %d byte", len(b))
+		}
+		b = b[from : to+1]
+	}
+	return b, nil
 }
 
 func (r *rangeReader) chunk(ctx context.Context, idx int64) ([]byte, error) {
@@ -165,7 +208,9 @@ func (r *rangeReader) Read(p []byte) (int, error) {
 	}
 	off := pos % r.chunkLen
 	if off >= int64(len(b)) {
-		return 0, io.EOF
+		// Only the real end of the file is io.EOF; a short chunk must not
+		// read as the song ending.
+		return 0, fmt.Errorf("stream chunk %d berhenti di %d byte", idx, len(b))
 	}
 	n := copy(p, b[off:])
 	r.mu.Lock()

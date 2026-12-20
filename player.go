@@ -224,11 +224,29 @@ func (a *app) startCurrent() {
 		a.reader = rr
 		a.durSec = dsec
 		a.mu.Unlock()
+		resumes := 0
 		pl.OnEnd(func() {
 			a.post(func() {
-				if a.playGen.Load() == gen {
-					a.onTrackEnded()
+				if a.playGen.Load() != gen {
+					return
 				}
+				// A stream that broke off mid-song (a dropped chunk, not
+				// the real end) picks up where it stopped instead of
+				// jumping to the next song.
+				if err := pl.Err(); err != nil {
+					a.mu.Lock()
+					dur := a.durSec
+					a.mu.Unlock()
+					pos := pl.Position().Seconds()
+					if dur > 0 && pos < dur-1.5 && resumes < 4 {
+						resumes++
+						pl.Seek(time.Duration(pos * float64(time.Second)))
+						pl.Play()
+						a.playing.Set(true)
+						return
+					}
+				}
+				a.onTrackEnded()
 			})
 		})
 		a.post(func() {

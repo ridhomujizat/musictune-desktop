@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -47,6 +49,34 @@ var (
 		s.Hover(s.Background(colPanelHover), s.TextColor(colInk)),
 	)
 	panelRule = s.Of(s.Width(s.Fill), s.Height(1), s.Background(colPanelEdge))
+
+	// The lyrics tab: each line is a quiet row that lights up as a soft
+	// white card while it is sung; colors, shadow and slide animate as the
+	// highlight moves from line to line.
+	lyricScrollAnim = ui.Animation{Duration: 520 * time.Millisecond, Ease: ui.EaseInOut}
+	lyricLineStyle  = s.Of(
+		s.FontSize(16), s.LineHeight(1.42), s.Padding(10, 12, 10, 12), s.Radius(14),
+		s.FontWeight(s.Medium), s.TextColor(colInkMute),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut},
+			Colors: true, Opacity: true, Shadow: true, Pose: true}),
+	)
+	lyricActiveStyle = s.Of(
+		s.Background(s.Hex("#fffefc")), s.TextColor(colInk), s.FontWeight(s.Semibold),
+		s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(27, 24, 21, 0.08)}),
+		s.X(2),
+	)
+
+	// Up next cards stack like a deck: each card tucks its top edge under
+	// the one before and lifts with its shadow when hovered.
+	queueCard = s.Of(
+		s.Width(s.Fill), s.Padding(6, 10, 6, 10), s.Gap(8), s.Align(s.Center), s.Radius(16),
+		s.Background(s.Hex("#fffefc")), s.BorderWidth(1), s.BorderColor(s.RGBA(27, 24, 21, 0.06)),
+		s.Shadow(s.BoxShadow{Y: 1, Blur: 6, Color: s.RGBA(27, 24, 21, 0.07)}),
+		s.Margin(-8, 0, 0, 0),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
+			Colors: true, Shadow: true, Pose: true}),
+		s.Hover(s.Y(-3), s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: s.RGBA(27, 24, 21, 0.12)})),
+	)
 )
 
 // panelTabButton is one tab of the Antrean / Lirik pill.

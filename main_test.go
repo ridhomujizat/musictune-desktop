@@ -1,12 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -598,6 +604,80 @@ func TestScrollBarShowsOnlyWhileScrolling(t *testing.T) {
 	}
 	if errs := tt.Untracked(); len(errs) > 0 {
 		t.Errorf("untracked signal reads at %v", errs)
+	}
+}
+
+func TestRangeReaderRetriesShortChunks(t *testing.T) {
+	payload := make([]byte, 2*(1<<20)+123)
+	for i := range payload {
+		payload[i] = byte(i*7 + i/256)
+	}
+	var shortOnce atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Header.Get("Range") == "bytes=0-0" {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-0/%d", len(payload)))
+			w.WriteHeader(http.StatusPartialContent)
+			w.Write(payload[:1])
+			return
+		}
+		var from, to int
+		fmt.Sscanf(req.Header.Get("Range"), "bytes=%d-%d", &from, &to)
+		body := payload[from : to+1]
+		// A throttled CDN that answers one range with only half its bytes:
+		// the reader must retry, not hand the decoder a cut stream.
+		if from == 1<<20 && shortOnce.Add(1) == 1 {
+			body = body[:len(body)/2]
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, from+len(body)-1, len(payload)))
+		w.WriteHeader(http.StatusPartialContent)
+		w.Write(body)
+	}))
+	defer srv.Close()
+	rr, err := newRangeReader(context.Background(), StreamInfo{URL: srv.URL, Size: int64(len(payload))})
+	if err != nil {
+		t.Fatalf("newRangeReader: %v", err)
+	}
+	defer rr.Close()
+	got, err := io.ReadAll(rr)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if len(got) != len(payload) {
+		t.Fatalf("read %d bytes, want %d (stream cut short)", len(got), len(payload))
+	}
+	if !bytes.Equal(got, payload) {
+		t.Errorf("payload mismatch")
+	}
+}
+
+func TestRangeReaderServerIgnoringRange(t *testing.T) {
+	payload := make([]byte, 2*(1<<20)+55)
+	for i := range payload {
+		payload[i] = byte(i*3 + i/512)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Header.Get("Range") == "bytes=0-0" {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-0/%d", len(payload)))
+			w.WriteHeader(http.StatusPartialContent)
+			w.Write(payload[:1])
+			return
+		}
+		// Ignores Range entirely and sends the whole file.
+		w.WriteHeader(http.StatusOK)
+		w.Write(payload)
+	}))
+	defer srv.Close()
+	rr, err := newRangeReader(context.Background(), StreamInfo{URL: srv.URL, Size: int64(len(payload))})
+	if err != nil {
+		t.Fatalf("newRangeReader: %v", err)
+	}
+	defer rr.Close()
+	got, err := io.ReadAll(rr)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("payload mismatch (%d bytes read of %d)", len(got), len(payload))
 	}
 }
 
