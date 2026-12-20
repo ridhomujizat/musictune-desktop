@@ -24,24 +24,17 @@ var (
 		s.BorderWidth(0), s.TextColor(s.Hex("#ffffff")), s.FontSize(12), s.FontWeight(s.Semibold),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.28))))
 
-	// Up next under the artwork: the next song on a glass card with two
-	// narrower layers behind it, as a tidy deck.
+	// Up next under the artwork: the rest of the queue as glass cards
+	// stacked like a deck, scrolling in a little panel so the whole list
+	// can be browsed from the lyrics page.
 	splashDeckCard = s.Of(
-		s.Width(s.Fill), s.Padding(9, 12, 9, 12), s.Gap(10), s.Align(s.Center), s.Radius(16),
-		s.Background(s.RGBA(255, 255, 255, 0.13)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.18)),
-		s.Cursor(s.CursorPointer),
+		s.Width(s.Fill), s.Padding(12, 12, 12, 12), s.Gap(10), s.Align(s.Center), s.Radius(16),
+		s.Background(s.RGBA(255, 255, 255, 0.12)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.10)),
+		s.Margin(-10, 0, 0, 0), s.Cursor(s.CursorPointer),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
 			Colors: true, Shadow: true, Pose: true}),
-		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.22)), s.Y(-2),
+		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.22)), s.Y(-3),
 			s.Shadow(s.BoxShadow{Y: 6, Blur: 16, Color: s.RGBA(0, 0, 0, 0.22)})),
-	)
-	splashDeckLayer1 = s.Of(
-		s.Width(276), s.Height(9), s.Radius(5), s.AlignSelf(s.Center),
-		s.Background(s.RGBA(255, 255, 255, 0.11)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.12)),
-	)
-	splashDeckLayer2 = s.Of(
-		s.Width(252), s.Height(9), s.Radius(5), s.AlignSelf(s.Center),
-		s.Background(s.RGBA(255, 255, 255, 0.07)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.09)),
 	)
 	splashLineAnim   = ui.Animation{Duration: 320 * time.Millisecond, Ease: ui.EaseOut}
 	splashScrollAnim = ui.Animation{Duration: 520 * time.Millisecond, Ease: ui.EaseInOut}
@@ -156,9 +149,9 @@ func (a *app) splashArt() {
 	})
 }
 
-// splashUpNext is the tidy deck of upcoming songs under the artwork: the
-// next song on a glass card, with two narrower layers peeking out below
-// it as the rest of the stack.
+// splashUpNext is the deck of upcoming songs under the artwork: glass
+// cards stacked like a deck inside a small scrolling panel, so the list
+// below can be browsed right from the lyrics page.
 func (a *app) splashUpNext() {
 	ui.Show(func() bool { return len(a.upNext()) > 0 }, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
@@ -167,23 +160,18 @@ func (a *app) splashUpNext() {
 				ui.Text(func() string { return fmt.Sprintf("%d lagu di antrean", len(a.upNext())) }).
 					Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.5)))
 			})
-			ui.Column().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
-				ui.For(func() []QueueItem { return firstN(a.upNext(), 1) }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
-					a.splashDeckCard(q)
+			a.scrollAreaThumb("splash-upnext", splashScrollThumb, func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(10, 6, 10, 0), s.Gap(0)).Children(func() {
+					ui.For(func() []QueueItem { return a.upNext() }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
+						a.splashDeckCard(q)
+					})
 				})
-				ui.Show(func() bool { return len(a.upNext()) > 1 }, func() {
-					ui.Box().Style(splashDeckLayer1).PassThrough(true)
-				})
-				ui.Show(func() bool { return len(a.upNext()) > 2 }, func() {
-					ui.Box().Style(splashDeckLayer2).PassThrough(true)
-				})
-			})
+			}).Style(s.Width(s.Fill), s.Height(212))
 		})
 	})
 }
 
-// splashDeckCard is the front card of the splash's up next deck: the next
-// song in the queue.
+// splashDeckCard is one card of the splash's up next deck.
 func (a *app) splashDeckCard(q QueueItem) {
 	ui.Row().Style(splashDeckCard).OnClick(func() { a.jumpToQueueItem(q.ID) }).Children(func() {
 		a.cover(q.Song.Thumbnail, 40, 40, 10)
