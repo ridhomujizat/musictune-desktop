@@ -24,16 +24,16 @@ var (
 		s.BorderWidth(0), s.TextColor(s.Hex("#ffffff")), s.FontSize(12), s.FontWeight(s.Semibold),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.28))))
 
-	// Up next under the artwork: the rest of the queue as glass cards
-	// stacked like a deck, scrolling in a little panel so the whole list
-	// can be browsed from the lyrics page.
+	// Up next under the artwork: the rest of the queue as clean glass
+	// cards, scrolling in a little panel so the whole list can be browsed
+	// right from the lyrics page.
 	splashDeckCard = s.Of(
-		s.Width(s.Fill), s.Padding(12, 12, 12, 12), s.Gap(10), s.Align(s.Center), s.Radius(16),
-		s.Background(s.RGBA(255, 255, 255, 0.12)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.10)),
-		s.Margin(-10, 0, 0, 0), s.Cursor(s.CursorPointer),
+		s.Width(s.Fill), s.Padding(10, 12, 10, 12), s.Gap(10), s.Align(s.Center), s.Radius(16),
+		s.Background(s.RGBA(255, 255, 255, 0.10)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.12)),
+		s.Cursor(s.CursorPointer),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
 			Colors: true, Shadow: true, Pose: true}),
-		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.22)), s.Y(-3),
+		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.20)), s.Y(-2),
 			s.Shadow(s.BoxShadow{Y: 6, Blur: 16, Color: s.RGBA(0, 0, 0, 0.22)})),
 	)
 	splashLineAnim   = ui.Animation{Duration: 320 * time.Millisecond, Ease: ui.EaseOut}
@@ -155,13 +155,13 @@ func (a *app) splashArt() {
 func (a *app) splashUpNext() {
 	ui.Show(func() bool { return len(a.upNext()) > 0 }, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 2, 0, 8), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 				ui.Text("Up next").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.RGBA(255, 255, 255, 0.78)))
 				ui.Text(func() string { return fmt.Sprintf("%d lagu di antrean", len(a.upNext())) }).
 					Style(s.FontSize(11), s.TextColor(s.RGBA(255, 255, 255, 0.5)))
 			})
 			a.scrollAreaThumb("splash-upnext", splashScrollThumb, func() {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(10, 6, 10, 0), s.Gap(0)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(2, 2, 6, 8), s.Gap(8)).Children(func() {
 					ui.For(func() []QueueItem { return a.upNext() }, func(q QueueItem) int { return q.ID }, func(q QueueItem) {
 						a.splashDeckCard(q)
 					})
