@@ -548,6 +548,67 @@ func TestDominantColor(t *testing.T) {
 	}
 }
 
+func TestScrollBarShowsOnlyWhileScrolling(t *testing.T) {
+	f := &fakeService{home: HomePage{Shelves: []Shelf{
+		{UID: "s1", Title: "Shelf", Items: []RowItem{
+			{UID: "i1", Title: "One", Thumbnail: "http://x/1.jpg", Kind: "album", BrowseID: "MPREb1"},
+		}},
+		{UID: "s2", Title: "Shelf 2", Items: []RowItem{
+			{UID: "i2", Title: "Two", Thumbnail: "http://x/2.jpg", Kind: "album", BrowseID: "MPREb2"},
+		}},
+		{UID: "s3", Title: "Shelf 3", Items: []RowItem{
+			{UID: "i3", Title: "Three", Thumbnail: "http://x/3.jpg", Kind: "album", BrowseID: "MPREb3"},
+		}},
+		{UID: "s4", Title: "Shelf 4", Items: []RowItem{
+			{UID: "i4", Title: "Four", Thumbnail: "http://x/4.jpg", Kind: "album", BrowseID: "MPREb4"},
+		}},
+	}}}
+	a := testApp(f, settings{})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+	sb := a.scrollBarFor("home")
+	if sb.vis.Peek() {
+		t.Fatalf("scroll bar visible before scrolling")
+	}
+	tt.Scroll(ui.Point{X: 400, Y: 400}, 0, 240)
+	settle(tt)
+	if !sb.vis.Peek() {
+		t.Fatalf("scroll bar not shown while scrolling")
+	}
+	if sb.st.Y() == 0 || sb.st.MaxY() == 0 {
+		t.Errorf("scroll state not tracked: y=%v maxY=%v", sb.st.Y(), sb.st.MaxY())
+	}
+	bar, ok := tt.Find("Bar gulir")
+	if !ok || bar.W <= 0 || bar.H <= 0 {
+		t.Errorf("scroll bar overlay not laid out: %+v ok=%v", bar, ok)
+	}
+	thumb, ok := tt.Find("Bar gulir thumb")
+	if !ok || thumb.H < 28 || thumb.H > bar.H {
+		t.Errorf("scroll bar thumb not sized: %+v (bar %+v) ok=%v", thumb, bar, ok)
+	}
+	if errs := tt.Untracked(); len(errs) > 0 {
+		t.Errorf("untracked signal reads at %v", errs)
+	}
+}
+
+func TestPlayerBarShowsOnceSongChosen(t *testing.T) {
+	f := &fakeService{}
+	a := testApp(f, settings{})
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+	if tt.HasText("0:00") {
+		t.Errorf("player bar visible with nothing playing, texts %q", tt.Texts())
+	}
+	a.current.Set(Song{VideoID: "vid1", Title: "Test Song", Artists: "Test Singer", Duration: 200})
+	settle(tt)
+	if !tt.HasText("0:00") {
+		t.Errorf("player bar missing after choosing a song, texts %q", tt.Texts())
+	}
+	if errs := tt.Untracked(); len(errs) > 0 {
+		t.Errorf("untracked signal reads at %v", errs)
+	}
+}
+
 func TestLyricsSplash(t *testing.T) {
 	f := &fakeService{lyrics: Lyrics{
 		Synced: true,

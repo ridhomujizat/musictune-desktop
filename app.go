@@ -94,6 +94,10 @@ type app struct {
 	lyricsMode *ui.Signal[bool]
 	accent     *ui.Signal[[3]uint8]
 
+	// Overlay scroll bars, one per scroll area, kept by key.
+	scrollBars   map[string]*scrollBarState
+	scrollBarsMu sync.Mutex
+
 	// Waveform bars of the playing song, decoded off the UI thread.
 	wave      *ui.Signal[[]float32]
 	waveMu    sync.Mutex

@@ -21,13 +21,12 @@ var (
 // homeChipsRow is the row of category chips that filter the home feed.
 func (a *app) homeChipsRow(home *ui.Async[HomePage]) {
 	ui.Show(func() bool { return len(home.Get().Chips) > 0 }, func() {
-		ui.Row().Style(s.Overflow(s.ScrollX), s.Gap(8), s.PaddingBottom(4), s.Align(s.Center)).
-			ScrollbarStyle(appScrollbar).Children(func() {
+		a.scrollRow("home-chips", func() {
 			a.chipPill(Chip{Title: "Semua"})
 			ui.For(func() []Chip { return home.Get().Chips }, func(c Chip) string { return c.Title }, func(c Chip) {
 				a.chipPill(c)
 			})
-		})
+		}).Style(s.Gap(8), s.PaddingBottom(4), s.Align(s.Center))
 	})
 }
 
@@ -82,12 +81,12 @@ func (a *app) explorePage() {
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 				ui.Loading(func() { a.loadingView("Memuat explore…") }, func() {
-					scrollArea().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+					a.scrollArea("explore", func() {
 						ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(26)).Children(func() {
 							ui.Text("Explore").Style(s.FontSize(24), s.FontWeight(s.Bold), s.TextColor(colInk))
 							a.exploreDiscovery(explore)
 						})
-					})
+					}).Style(s.Grow(1), s.Width(s.Fill))
 				})
 			})
 		})
@@ -152,7 +151,7 @@ func (a *app) moodsPage() {
 		ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Errored(func(err error, reset func()) { a.errorView(err, reset) }, func() {
 				ui.Loading(func() { a.loadingView("Memuat moods & genres…") }, func() {
-					scrollArea().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+					a.scrollArea("moods", func() {
 						ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(26)).Children(func() {
 							ui.Text("Moods & genres").Style(s.FontSize(24), s.FontWeight(s.Bold), s.TextColor(colInk))
 							ui.For(func() []NavGroup { return groups.Get() }, func(g NavGroup) string { return g.Title },
@@ -170,7 +169,7 @@ func (a *app) moodsPage() {
 									})
 								})
 						})
-					})
+					}).Style(s.Grow(1), s.Width(s.Fill))
 				})
 			})
 		})
@@ -225,14 +224,14 @@ func (a *app) libraryPage() {
 						ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
 							a.emptyView("Belum ada apa-apa di koleksi ini.")
 						}, func() {
-							scrollArea().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+							a.scrollArea("library", func() {
 								ui.Column().Style(s.Padding(0, 20, 112, 20), s.Gap(4)).Children(func() {
 									ui.For(func() []RowItem { return rows.Get() }, func(r RowItem) string { return r.UID },
 										func(r RowItem) {
 											a.resultRow(r)
 										})
 								})
-							})
+							}).Style(s.Grow(1), s.Width(s.Fill))
 						})
 					})
 				})
@@ -310,7 +309,7 @@ func (a *app) statsSummary() (plays, songs, artists int, seconds int) {
 
 func (a *app) statsPage() {
 	ui.Column().Style(pageRoot).Children(func() {
-		scrollArea().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		a.scrollArea("stats", func() {
 			ui.Column().Style(s.Padding(12, 28, 112, 28), s.Gap(24), s.MaxWidth(760)).Children(func() {
 				ui.Text("Statistik").Style(s.FontSize(24), s.FontWeight(s.Bold), s.TextColor(colInk))
 				ui.Show(func() bool { return len(a.stats.Get()) == 0 }, func() {
@@ -363,7 +362,7 @@ func (a *app) statsPage() {
 					})
 				})
 			})
-		})
+		}).Style(s.Grow(1), s.Width(s.Fill))
 	})
 }
 

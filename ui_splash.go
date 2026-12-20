@@ -20,13 +20,6 @@ var (
 	splashBtn = s.Of(s.PaddingX(14), s.PaddingY(8), s.Radius(14), s.Background(s.RGBA(255, 255, 255, 0.16)),
 		s.BorderWidth(0), s.TextColor(s.Hex("#ffffff")), s.FontSize(12), s.FontWeight(s.Semibold),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.28))))
-	splashScrollbar = ui.ScrollbarStyle{
-		TrackWidth: 12,
-		ThumbWidth: 6,
-		Thumb:      s.RGBA(255, 255, 255, 0.32),
-		Hover:      s.RGBA(255, 255, 255, 0.5),
-		Active:     s.RGBA(255, 255, 255, 0.7),
-	}
 )
 
 // splashOpen switches the window to the lyrics splash.
@@ -65,8 +58,7 @@ func (a *app) lyricsSplash() {
 				ui.Show(func() bool { return a.current.Get().VideoID != "" }, func() {
 					ui.Errored(func(err error, reset func()) { a.splashError(err, reset) }, func() {
 						ui.Loading(func() { a.splashMessage("Memuat lirik…") }, func() {
-							ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).
-								ScrollbarStyle(splashScrollbar).Children(func() {
+							a.scrollAreaThumb("splash", splashScrollThumb, func() {
 								ui.Column().Style(s.Width(s.Fill), s.Padding(16, 20, 120, 60), s.Gap(18), s.Align(s.Center)).Children(func() {
 									ui.Show(func() bool { return lyr.Get().Source != "" }, func() {
 										ui.Text(func() string { return "Lirik • " + lyr.Get().Source }).
@@ -77,7 +69,7 @@ func (a *app) lyricsSplash() {
 											a.splashLyricLine(l, lyr)
 										})
 								})
-							})
+							}).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 						})
 					})
 				}, func() {
