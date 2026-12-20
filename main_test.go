@@ -552,6 +552,13 @@ func TestScrollBarShowsOnlyWhileScrolling(t *testing.T) {
 	f := &fakeService{home: HomePage{Shelves: []Shelf{
 		{UID: "s1", Title: "Shelf", Items: []RowItem{
 			{UID: "i1", Title: "One", Thumbnail: "http://x/1.jpg", Kind: "album", BrowseID: "MPREb1"},
+			{UID: "i2", Title: "Two", Thumbnail: "http://x/2.jpg", Kind: "album", BrowseID: "MPREb2"},
+			{UID: "i3", Title: "Three", Thumbnail: "http://x/3.jpg", Kind: "album", BrowseID: "MPREb3"},
+			{UID: "i4", Title: "Four", Thumbnail: "http://x/4.jpg", Kind: "album", BrowseID: "MPREb4"},
+			{UID: "i5", Title: "Five", Thumbnail: "http://x/5.jpg", Kind: "album", BrowseID: "MPREb5"},
+			{UID: "i6", Title: "Six", Thumbnail: "http://x/6.jpg", Kind: "album", BrowseID: "MPREb6"},
+			{UID: "i7", Title: "Seven", Thumbnail: "http://x/7.jpg", Kind: "album", BrowseID: "MPREb7"},
+			{UID: "i8", Title: "Eight", Thumbnail: "http://x/8.jpg", Kind: "album", BrowseID: "MPREb8"},
 		}},
 		{UID: "s2", Title: "Shelf 2", Items: []RowItem{
 			{UID: "i2", Title: "Two", Thumbnail: "http://x/2.jpg", Kind: "album", BrowseID: "MPREb2"},
@@ -585,6 +592,9 @@ func TestScrollBarShowsOnlyWhileScrolling(t *testing.T) {
 	thumb, ok := tt.Find("Bar gulir thumb")
 	if !ok || thumb.H < 28 || thumb.H > bar.H {
 		t.Errorf("scroll bar thumb not sized: %+v (bar %+v) ok=%v", thumb, bar, ok)
+	}
+	if shelfBar := a.scrollBarFor("shelf:home0"); shelfBar.vis.Peek() {
+		t.Errorf("horizontal shelf bar flashed by a vertical scroll")
 	}
 	if errs := tt.Untracked(); len(errs) > 0 {
 		t.Errorf("untracked signal reads at %v", errs)

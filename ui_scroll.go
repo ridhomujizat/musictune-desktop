@@ -87,7 +87,11 @@ func (a *app) scrollAreaThumb(key string, thumb s.Color, content func()) ui.Elem
 		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Scrollbars(false).
 			TrackScroll(sb.st).
 			OnScroll(func(ev ui.ScrollEvent) bool {
-				a.flashScrollBar(sb)
+				// Only the vertical wheel scrolls this container; sideways
+				// scrolls belong to the rows inside it.
+				if ev.DY != 0 {
+					a.flashScrollBar(sb)
+				}
 				return false
 			}).
 			Children(content)
@@ -106,7 +110,11 @@ func (a *app) scrollRow(key string, rowStyle s.Attr, content func()) ui.Element 
 		ui.Row().Style(s.Width(s.Fill), s.Overflow(s.ScrollX), rowStyle).Scrollbars(false).
 			TrackScroll(sb.st).
 			OnScroll(func(ev ui.ScrollEvent) bool {
-				a.flashScrollBar(sb)
+				// Only a sideways scroll moves this row; the wheel going
+				// down belongs to the page around it.
+				if ev.DX != 0 {
+					a.flashScrollBar(sb)
+				}
 				return false
 			}).
 			Children(content)
