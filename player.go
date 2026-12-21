@@ -80,8 +80,9 @@ func (a *app) loadRadio(seed string) {
 	}()
 }
 
-// radioArrived puts the fetched radio behind the queue, unless the queue
-// was replaced while the radio was on its way.
+// radioArrived keeps the fetched radio behind the queue, unless the queue
+// was replaced while the radio was on its way. It stays pending until the
+// songs the user queued run low, as YouTube Music keeps autoplay after them.
 func (a *app) radioArrived(gen int64, songs []Song) {
 	if a.queueGen.Load() != gen {
 		return
@@ -89,7 +90,7 @@ func (a *app) radioArrived(gen int64, songs []Song) {
 	a.radioMu.Lock()
 	a.radioPending = songs
 	a.radioMu.Unlock()
-	a.appendRadioBatch()
+	a.ensureRadioAhead()
 }
 
 // appendRadioBatch moves the next songs of the radio into the queue,
@@ -108,8 +109,12 @@ func (a *app) appendRadioBatch() {
 	a.queue.Update(func(list []QueueItem) []QueueItem {
 		out := append([]QueueItem(nil), list...)
 		seen := make(map[string]bool, len(out))
+		started := false
 		for _, q := range out {
 			seen[q.Song.VideoID] = true
+			if q.AutoStart {
+				started = true
+			}
 		}
 		for _, sc := range batch {
 			if sc.VideoID == "" || seen[sc.VideoID] {
@@ -119,7 +124,12 @@ func (a *app) appendRadioBatch() {
 			sc.ContextID = ""
 			sc.Index = 0
 			sc.UID = sc.VideoID
-			out = append(out, QueueItem{ID: int(a.nextQueueID.Add(1)), Song: sc})
+			item := QueueItem{ID: int(a.nextQueueID.Add(1)), Song: sc, Auto: true}
+			if !started {
+				item.AutoStart = true
+				started = true
+			}
+			out = append(out, item)
 		}
 		return out
 	})
@@ -488,20 +498,10 @@ func (a *app) onTrackEnded() {
 	}
 	idx := a.queueIndex.Peek()
 	if a.shuffle.Peek() {
-		if len(q) > 1 {
-			n := idx
-			for n == idx {
-				n = rand.IntN(len(q))
-			}
+		if n, ok := a.shufflePick(q, idx); ok {
 			a.playAt(n)
 			return
 		}
-		if rep == "all" {
-			a.restartCurrent()
-			return
-		}
-		a.playing.Set(false)
-		return
 	}
 	if idx+1 < len(q) {
 		a.playAt(idx + 1)
@@ -512,6 +512,26 @@ func (a *app) onTrackEnded() {
 		return
 	}
 	a.playing.Set(false)
+}
+
+// shufflePick chooses the next song at random among the songs the user
+// queued, never the radio the app added after them: YouTube Music shuffles
+// the album or playlist, then plays autoplay in its own order.
+func (a *app) shufflePick(q []QueueItem, cur int) (int, bool) {
+	if cur < 0 || cur >= len(q) || q[cur].Auto {
+		return 0, false
+	}
+	var picks []int
+	for i := range q {
+		if i == cur || q[i].Auto {
+			continue
+		}
+		picks = append(picks, i)
+	}
+	if len(picks) == 0 {
+		return 0, false
+	}
+	return picks[rand.IntN(len(picks))], true
 }
 
 func (a *app) restartCurrent() {
@@ -567,13 +587,11 @@ func (a *app) next() {
 		return
 	}
 	idx := a.queueIndex.Peek()
-	if a.shuffle.Peek() && len(q) > 1 {
-		n := idx
-		for n == idx {
-			n = rand.IntN(len(q))
+	if a.shuffle.Peek() {
+		if n, ok := a.shufflePick(q, idx); ok {
+			a.playAt(n)
+			return
 		}
-		a.playAt(n)
-		return
 	}
 	if idx+1 < len(q) {
 		a.playAt(idx + 1)

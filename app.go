@@ -44,6 +44,12 @@ type route struct {
 type QueueItem struct {
 	ID   int
 	Song Song
+	// Auto marks a song the app added from YouTube Music's radio after the
+	// songs the user chose, so shuffle leaves it out.
+	Auto bool
+	// AutoStart marks the first radio song, where the Autoplay section of
+	// the queue starts.
+	AutoStart bool
 }
 
 type app struct {

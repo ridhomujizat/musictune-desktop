@@ -1222,6 +1222,13 @@ func (a *app) upNext() []QueueItem {
 }
 
 func (a *app) upNextRow(q QueueItem) {
+	if q.AutoStart {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(1), s.Padding(4, 8, 2, 8)).Children(func() {
+			ui.Text("Autoplay").Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(colInkSub),
+				s.LetterSpacing(0.8))
+			ui.Text("Rekomendasi YouTube Music").Style(s.FontSize(10), s.TextColor(colInkMute), s.SingleLine(true))
+		})
+	}
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6), s.Gap(8), s.Align(s.Center), s.Radius(14),
 		s.Hover(s.Background(colPanelHover))).Children(func() {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(10), s.Align(s.Center), s.Cursor(s.CursorPointer)).

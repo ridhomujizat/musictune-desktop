@@ -1134,10 +1134,16 @@ func parseSearchRows(resp map[string]any) []RowItem {
 // parseBrowseResponse reads an album, playlist, artist or library page.
 func parseBrowseResponse(resp map[string]any) (BrowsePage, error) {
 	var page BrowsePage
+	// An album's artist sits in the header's strapline, apart from the
+	// "Album • 1987" subtitle; its tracks leave the artist out entirely.
+	artist := ""
+	albumPage := false
 	if h := asMap(firstFind(resp, "musicResponsiveHeaderRenderer")); h != nil {
 		page.Title = strings.TrimSpace(textOf(h["title"]))
 		page.Subtitle = strings.TrimSpace(textOf(h["subtitle"]))
 		page.Thumbnail = thumbFrom(h)
+		artist = strings.TrimSpace(textOf(h["straplineTextOne"]))
+		albumPage = isAlbumKind(page.Subtitle)
 	} else if h := asMap(firstFind(resp, "musicImmersiveHeaderRenderer")); h != nil {
 		page.Title = strings.TrimSpace(textOf(h["title"]))
 		page.Subtitle = strings.TrimSpace(textOf(h["subtitle"]))
@@ -1146,6 +1152,9 @@ func parseBrowseResponse(resp map[string]any) (BrowsePage, error) {
 		page.Title = strings.TrimSpace(textOf(h["title"]))
 		page.Subtitle = strings.TrimSpace(textOf(h["description"]))
 		page.Thumbnail = thumbFrom(h)
+	}
+	if artist != "" && albumPage {
+		page.Subtitle = withArtist(page.Subtitle, artist)
 	}
 
 	seen := map[string]bool{}
@@ -1161,6 +1170,13 @@ func parseBrowseResponse(resp map[string]any) (BrowsePage, error) {
 			}
 			seen[row.VideoID] = true
 			page.Songs = append(page.Songs, rowToSong(row))
+		}
+	}
+	if artist != "" && albumPage {
+		for i := range page.Songs {
+			if page.Songs[i].Artists == "" {
+				page.Songs[i].Artists = artist
+			}
 		}
 	}
 
@@ -1304,6 +1320,31 @@ func parseQueueSongs(resp map[string]any, seed string, limit int) []Song {
 		}
 	}
 	return songs
+}
+
+// isAlbumKind tells whether a browse page subtitle names a release:
+// "Album", "Single" or "EP".
+func isAlbumKind(subtitle string) bool {
+	kind, _, _ := strings.Cut(subtitle, " • ")
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "album", "single", "ep":
+		return true
+	}
+	return false
+}
+
+// withArtist puts the artist after the page kind: "Album • 1987" and
+// "Rick Astley" become "Album • Rick Astley • 1987".
+func withArtist(subtitle, artist string) string {
+	parts := strings.Split(subtitle, " • ")
+	if len(parts) > 1 {
+		parts = append(parts[:1], append([]string{artist}, parts[1:]...)...)
+		return strings.Join(parts, " • ")
+	}
+	if subtitle == "" {
+		return artist
+	}
+	return subtitle + " • " + artist
 }
 
 // appendUniqueShelves adds shelves whose title is not there yet.

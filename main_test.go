@@ -1099,49 +1099,174 @@ func TestParseQueueSongs(t *testing.T) {
 	}
 }
 
-// YouTube Music's radio fills the queue in batches after the songs the user
-// chose, skipping the songs already queued.
+// Shuffle stays within the songs the user chose; the radio the app added
+// after them plays in its own order.
+func TestShuffleSkipsRadioSongs(t *testing.T) {
+	a := testApp(&fakeService{}, settings{})
+	q := []QueueItem{
+		{ID: 1, Song: Song{VideoID: "a"}},
+		{ID: 2, Song: Song{VideoID: "b"}},
+		{ID: 3, Song: Song{VideoID: "r1"}, Auto: true},
+		{ID: 4, Song: Song{VideoID: "r2"}, Auto: true},
+	}
+	seen := map[int]bool{}
+	for i := 0; i < 100; i++ {
+		n, ok := a.shufflePick(q, 0)
+		if !ok {
+			t.Fatal("no pick though another queued song is there")
+		}
+		if q[n].Auto {
+			t.Fatalf("shuffle picked radio song %q", q[n].Song.VideoID)
+		}
+		seen[n] = true
+	}
+	if !seen[1] {
+		t.Error("shuffle never picked the other queued song")
+	}
+	if _, ok := a.shufflePick(q, 2); ok {
+		t.Error("shuffle picked a queued song while a radio song plays")
+	}
+	if _, ok := a.shufflePick(q[:1], 0); ok {
+		t.Error("shuffle picked the only queued song")
+	}
+}
+
+// An album page keeps its artist in the header's strapline and its tracks
+// leave the artist out: both are filled in, so the album shows and plays
+// with the right artist. A playlist keeps its own subtitle.
+func TestParseBrowseAlbumArtist(t *testing.T) {
+	raw := `{
+		"header": {"musicResponsiveHeaderRenderer": {
+			"title": {"runs": [{"text": "Whenever You Need Somebody"}]},
+			"subtitle": {"runs": [{"text": "Album"}, {"text": " • "}, {"text": "1987"}]},
+			"straplineTextOne": {"runs": [{"text": "Rick Astley", "navigationEndpoint": {"browseEndpoint": {"browseId": "UC1"}}}]},
+			"thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://img/cover.jpg", "width": 640, "height": 640}]}}}
+		}},
+		"contents": {"musicShelfRenderer": {"contents": [
+			{"musicResponsiveListItemRenderer": {
+				"flexColumns": [
+					{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Never Gonna Give You Up", "navigationEndpoint": {"watchEndpoint": {"videoId": "dQw4w9WgXcQ"}}}]}}},
+					{"musicResponsiveListItemFlexColumnRenderer": {"text": {}}}
+				],
+				"fixedColumns": [{"musicResponsiveListItemFixedColumnRenderer": {"text": {"runs": [{"text": "3:34"}]}}}]
+			}}
+		]}}
+	}`
+	var resp map[string]any
+	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
+		t.Fatal(err)
+	}
+	page, err := parseBrowseResponse(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Subtitle != "Album • Rick Astley • 1987" {
+		t.Errorf("album subtitle = %q", page.Subtitle)
+	}
+	if len(page.Songs) != 1 {
+		t.Fatalf("album songs = %d, want 1", len(page.Songs))
+	}
+	if s := page.Songs[0]; s.Title != "Never Gonna Give You Up" || s.VideoID != "dQw4w9WgXcQ" || s.Artists != "Rick Astley" || s.Duration != 214 {
+		t.Errorf("album song = %+v", s)
+	}
+
+	playlist := `{
+		"header": {"musicResponsiveHeaderRenderer": {
+			"title": {"runs": [{"text": "Some Playlist"}]},
+			"subtitle": {"runs": [{"text": "Playlist"}]},
+			"straplineTextOne": {"runs": [{"text": "An Owner"}]}
+		}},
+		"contents": {"musicShelfRenderer": {"contents": [
+			{"musicResponsiveListItemRenderer": {
+				"flexColumns": [
+					{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Track", "navigationEndpoint": {"watchEndpoint": {"videoId": "v9"}}}]}}},
+					{"musicResponsiveListItemFlexColumnRenderer": {"text": {}}}
+				]
+			}}
+		]}}
+	}`
+	var pl map[string]any
+	if err := json.Unmarshal([]byte(playlist), &pl); err != nil {
+		t.Fatal(err)
+	}
+	plPage, err := parseBrowseResponse(pl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plPage.Subtitle != "Playlist" {
+		t.Errorf("playlist subtitle = %q", plPage.Subtitle)
+	}
+	if len(plPage.Songs) != 1 || plPage.Songs[0].Artists != "" {
+		t.Errorf("playlist songs = %+v", plPage.Songs)
+	}
+}
+
+// YouTube Music's radio waits behind the songs the user chose, joins them
+// when the queue runs low, and skips the songs already queued.
 func TestRadioFillsUpNextInBatches(t *testing.T) {
 	radio := make([]Song, 30)
 	for i := range radio {
 		radio[i] = Song{VideoID: fmt.Sprintf("r%d", i), Title: fmt.Sprintf("Rec %d", i), Artists: "Radio Artist"}
 	}
 	a := testApp(&fakeService{}, settings{})
-	seed := Song{VideoID: "seed", Title: "Seed Song", Artists: "Singer"}
-	a.queue.Set([]QueueItem{{ID: 1, Song: seed}})
+	album := make([]Song, 10)
+	items := make([]QueueItem, len(album))
+	for i := range album {
+		album[i] = Song{VideoID: fmt.Sprintf("a%d", i), Title: fmt.Sprintf("Album %d", i), Artists: "Album Artist"}
+		items[i] = QueueItem{ID: int(a.nextQueueID.Add(1)), Song: album[i]}
+	}
+	a.queue.Set(items)
 	a.queueIndex.Set(0)
 
 	// A radio answer for a queue already replaced is dropped.
 	stale := a.queueGen.Load()
 	a.queueGen.Add(1)
 	a.radioArrived(stale, []Song{{VideoID: "old1", Title: "Old Rec"}})
-	if q := a.queue.Peek(); len(q) != 1 || q[0].Song.VideoID != "seed" {
-		t.Fatalf("stale radio landed in the queue: %+v", q)
+	if q := a.queue.Peek(); len(q) != len(album) {
+		t.Fatalf("stale radio landed in the queue: %d items", len(q))
 	}
 
-	// The first batch joins the queue, skipping the playing song when the
-	// radio repeats it.
+	// The album's own songs stay in Up next: the radio waits until the
+	// queue runs low, skipping songs the album already has.
 	gen := a.queueGen.Add(1)
-	a.radioArrived(gen, append([]Song{{VideoID: "seed", Title: "Seed Again"}}, radio...))
-	q := a.queue.Peek()
-	if len(q) != 1+radioBatch-1 {
-		t.Fatalf("queue has %d items, want %d", len(q), radioBatch)
+	a.radioArrived(gen, append([]Song{{VideoID: "a9", Title: "Album 9 Again"}}, radio...))
+	if q := a.queue.Peek(); len(q) != len(album) {
+		t.Fatalf("radio joined a full album's queue early: %d items", len(q))
 	}
-	for i := 1; i < len(q); i++ {
-		if want := fmt.Sprintf("r%d", i-1); q[i].Song.VideoID != want {
+	a.queueIndex.Set(len(album) - 4)
+	a.ensureRadioAhead()
+	q := a.queue.Peek()
+	if len(q) != len(album)+radioBatch-1 {
+		t.Fatalf("queue has %d items, want %d", len(q), len(album)+radioBatch-1)
+	}
+	for i := range album {
+		if q[i].Auto || q[i].Song.VideoID != fmt.Sprintf("a%d", i) {
+			t.Fatalf("queue[%d] = %+v, want the album song", i, q[i])
+		}
+	}
+	for i := len(album); i < len(q); i++ {
+		if want := fmt.Sprintf("r%d", i-len(album)); q[i].Song.VideoID != want {
 			t.Fatalf("queue[%d] = %q, want %q", i, q[i].Song.VideoID, want)
+		}
+		if !q[i].Auto {
+			t.Errorf("radio song %q is not marked as radio", q[i].Song.VideoID)
+		}
+		if want := i == len(album); q[i].AutoStart != want {
+			t.Errorf("queue[%d].AutoStart = %v, want %v", i, q[i].AutoStart, want)
 		}
 	}
 
-	// The panel shows the radio songs as Up next.
+	// The panel shows the radio under an Autoplay label.
 	tt := ui.NewTester(a.view, 1280, 820)
 	settle(tt)
 	if err := tt.Click("Antrean"); err != nil {
 		t.Fatalf("click Antrean: %v", err)
 	}
 	settle(tt)
-	if !tt.HasText("Rec 0") {
-		t.Errorf("radio song missing from the queue panel, texts %q", tt.Texts())
+	for _, want := range []string{"Autoplay", "Rekomendasi YouTube Music", "Rec 0"} {
+		if !tt.HasText(want) {
+			t.Errorf("queue panel missing %q, texts %q", want, tt.Texts())
+		}
 	}
 	if errs := tt.Untracked(); len(errs) > 0 {
 		t.Errorf("untracked signal reads at %v", errs)
@@ -1151,22 +1276,40 @@ func TestRadioFillsUpNextInBatches(t *testing.T) {
 	a.queueIndex.Set(len(q) - 4)
 	a.ensureRadioAhead()
 	q = a.queue.Peek()
-	if len(q) != 1+len(radio) {
-		t.Fatalf("queue has %d items after the top up, want %d", len(q), 1+len(radio))
+	if len(q) != len(album)+len(radio) {
+		t.Fatalf("queue has %d items after the top up, want %d", len(q), len(album)+len(radio))
 	}
 	if last := q[len(q)-1].Song.VideoID; last != "r29" {
 		t.Errorf("last queue song = %q, want r29", last)
 	}
 
-	// Clearing the queue drops the radio songs still waiting to join it.
+	// A lone song has nothing queued after it, so its radio joins at once.
+	lone := Song{VideoID: "lone", Title: "Lone Song", Artists: "Singer"}
+	a2 := testApp(&fakeService{}, settings{})
+	a2.queue.Set([]QueueItem{{ID: 1, Song: lone}})
+	a2.queueIndex.Set(0)
+	a2.radioArrived(a2.queueGen.Add(1), []Song{{VideoID: "r0", Title: "Rec 0"}})
+	if q := a2.queue.Peek(); len(q) != 2 || !q[1].Auto {
+		t.Fatalf("lone song queue = %+v, want its radio after it", q)
+	}
+
+	// Radio that arrives while plenty of songs remain waits its turn.
 	more := make([]Song, radioBatch+5)
 	for i := range more {
 		more[i] = Song{VideoID: fmt.Sprintf("x%d", i), Title: fmt.Sprintf("More %d", i)}
 	}
 	a.radioArrived(gen, more)
-	if len(a.queue.Peek()) != 1+len(radio)+radioBatch {
-		t.Fatalf("queue has %d items after the next radio, want %d", len(a.queue.Peek()), 1+len(radio)+radioBatch)
+	a.radioMu.Lock()
+	pending := len(a.radioPending)
+	a.radioMu.Unlock()
+	if pending != len(more) {
+		t.Fatalf("pending radio = %d, want %d", pending, len(more))
 	}
+	if len(a.queue.Peek()) != len(album)+len(radio) {
+		t.Fatalf("radio joined the queue early: %d items", len(a.queue.Peek()))
+	}
+
+	// Clearing the queue drops the radio songs still waiting to join it.
 	a.clearQueue()
 	if len(a.queue.Peek()) != 0 {
 		t.Fatalf("queue not cleared: %d items", len(a.queue.Peek()))
