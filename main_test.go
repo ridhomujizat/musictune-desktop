@@ -58,6 +58,9 @@ func (f *fakeService) Search(ctx context.Context, q string) ([]RowItem, error) {
 func (f *fakeService) Browse(ctx context.Context, id, params string) (BrowsePage, error) {
 	return f.browse, nil
 }
+func (f *fakeService) UpNext(ctx context.Context, videoID string, limit int) ([]Song, error) {
+	return nil, nil
+}
 func (f *fakeService) Stream(ctx context.Context, videoID string) (StreamInfo, error) {
 	return StreamInfo{}, nil
 }
@@ -1061,5 +1064,122 @@ func TestMediaSourceFetchesEachChunkOnce(t *testing.T) {
 	})
 	if chunks != 5 {
 		t.Errorf("fetched %d distinct chunks, want 5", chunks)
+	}
+}
+
+// parseQueueSongs keeps the radio YouTube Music returns: one song per
+// queueData, skipping the seed and repeats.
+func TestParseQueueSongs(t *testing.T) {
+	raw := `{"queueDatas":[
+		{"content":{"playlistPanelVideoRenderer":{"videoId":"r1","title":{"runs":[{"text":"First Rec"}]},"shortBylineText":{"runs":[{"text":"Artist One"}]},"lengthText":{"runs":[{"text":"3:24"}]}}}},
+		{"content":{"playlistPanelVideoRenderer":{"videoId":"seed","title":{"runs":[{"text":"Seed Song"}]}}}},
+		{"content":{"playlistPanelVideoRenderer":{"videoId":"r1","title":{"runs":[{"text":"First Rec Again"}]}}}},
+		{"content":{"playlistPanelVideoRenderer":{"videoId":"r2","title":{"runs":[{"text":"Second Rec"}]},"longBylineText":{"runs":[{"text":"Artist Two • 1.8B views • 19M likes"}]},"lengthText":{"runs":[{"text":"4:05"}]}}}},
+		{"content":{"automixPreviewVideoRenderer":{}}}
+	]}`
+	var resp map[string]any
+	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
+		t.Fatal(err)
+	}
+	songs := parseQueueSongs(resp, "seed", 10)
+	if len(songs) != 2 {
+		t.Fatalf("got %d songs, want 2: %+v", len(songs), songs)
+	}
+	if songs[0].VideoID != "r1" || songs[0].Title != "First Rec" || songs[0].Artists != "Artist One" || songs[0].Duration != 204 {
+		t.Errorf("first song = %+v", songs[0])
+	}
+	if songs[1].VideoID != "r2" || songs[1].Artists != "Artist Two" || songs[1].Duration != 245 {
+		t.Errorf("second song = %+v", songs[1])
+	}
+	if songs[0].Thumbnail == "" {
+		t.Error("radio song has no cover")
+	}
+	if limited := parseQueueSongs(resp, "seed", 1); len(limited) != 1 {
+		t.Errorf("limit 1 gave %d songs", len(limited))
+	}
+}
+
+// YouTube Music's radio fills the queue in batches after the songs the user
+// chose, skipping the songs already queued.
+func TestRadioFillsUpNextInBatches(t *testing.T) {
+	radio := make([]Song, 30)
+	for i := range radio {
+		radio[i] = Song{VideoID: fmt.Sprintf("r%d", i), Title: fmt.Sprintf("Rec %d", i), Artists: "Radio Artist"}
+	}
+	a := testApp(&fakeService{}, settings{})
+	seed := Song{VideoID: "seed", Title: "Seed Song", Artists: "Singer"}
+	a.queue.Set([]QueueItem{{ID: 1, Song: seed}})
+	a.queueIndex.Set(0)
+
+	// A radio answer for a queue already replaced is dropped.
+	stale := a.queueGen.Load()
+	a.queueGen.Add(1)
+	a.radioArrived(stale, []Song{{VideoID: "old1", Title: "Old Rec"}})
+	if q := a.queue.Peek(); len(q) != 1 || q[0].Song.VideoID != "seed" {
+		t.Fatalf("stale radio landed in the queue: %+v", q)
+	}
+
+	// The first batch joins the queue, skipping the playing song when the
+	// radio repeats it.
+	gen := a.queueGen.Add(1)
+	a.radioArrived(gen, append([]Song{{VideoID: "seed", Title: "Seed Again"}}, radio...))
+	q := a.queue.Peek()
+	if len(q) != 1+radioBatch-1 {
+		t.Fatalf("queue has %d items, want %d", len(q), radioBatch)
+	}
+	for i := 1; i < len(q); i++ {
+		if want := fmt.Sprintf("r%d", i-1); q[i].Song.VideoID != want {
+			t.Fatalf("queue[%d] = %q, want %q", i, q[i].Song.VideoID, want)
+		}
+	}
+
+	// The panel shows the radio songs as Up next.
+	tt := ui.NewTester(a.view, 1280, 820)
+	settle(tt)
+	if err := tt.Click("Antrean"); err != nil {
+		t.Fatalf("click Antrean: %v", err)
+	}
+	settle(tt)
+	if !tt.HasText("Rec 0") {
+		t.Errorf("radio song missing from the queue panel, texts %q", tt.Texts())
+	}
+	if errs := tt.Untracked(); len(errs) > 0 {
+		t.Errorf("untracked signal reads at %v", errs)
+	}
+
+	// Playing near the end of the batch tops the queue up with the rest.
+	a.queueIndex.Set(len(q) - 4)
+	a.ensureRadioAhead()
+	q = a.queue.Peek()
+	if len(q) != 1+len(radio) {
+		t.Fatalf("queue has %d items after the top up, want %d", len(q), 1+len(radio))
+	}
+	if last := q[len(q)-1].Song.VideoID; last != "r29" {
+		t.Errorf("last queue song = %q, want r29", last)
+	}
+
+	// Clearing the queue drops the radio songs still waiting to join it.
+	more := make([]Song, radioBatch+5)
+	for i := range more {
+		more[i] = Song{VideoID: fmt.Sprintf("x%d", i), Title: fmt.Sprintf("More %d", i)}
+	}
+	a.radioArrived(gen, more)
+	if len(a.queue.Peek()) != 1+len(radio)+radioBatch {
+		t.Fatalf("queue has %d items after the next radio, want %d", len(a.queue.Peek()), 1+len(radio)+radioBatch)
+	}
+	a.clearQueue()
+	if len(a.queue.Peek()) != 0 {
+		t.Fatalf("queue not cleared: %d items", len(a.queue.Peek()))
+	}
+	a.radioMu.Lock()
+	left := len(a.radioPending)
+	a.radioMu.Unlock()
+	if left != 0 {
+		t.Fatalf("radio left after clearing the queue: %d songs", left)
+	}
+	a.queueIndex.Set(0)
+	a.ensureRadioAhead()
+	if len(a.queue.Peek()) != 0 {
+		t.Fatalf("radio landed in the cleared queue: %+v", a.queue.Peek())
 	}
 }

@@ -25,6 +25,7 @@ type musicService interface {
 	Library(ctx context.Context, kind string) ([]RowItem, error)
 	Search(ctx context.Context, query string) ([]RowItem, error)
 	Browse(ctx context.Context, id, params string) (BrowsePage, error)
+	UpNext(ctx context.Context, videoID string, limit int) ([]Song, error)
 	Stream(ctx context.Context, videoID string) (StreamInfo, error)
 	YouTubeLyrics(ctx context.Context, videoID string) (Lyrics, error)
 	LrcLib(ctx context.Context, song Song) (Lyrics, error)
@@ -118,6 +119,13 @@ type app struct {
 	seeking          atomic.Bool
 
 	nextQueueID atomic.Int64
+
+	// YouTube Music's radio for the queue: the songs still to append as the
+	// user nears the end, guarded by radioMu. queueGen bumps whenever the
+	// queue is replaced, so a late radio answer never lands in a new queue.
+	radioMu      sync.Mutex
+	radioPending []Song
+	queueGen     atomic.Int64
 
 	// Play list contexts: the songs behind a shelf, album, playlist or
 	// search result, so clicking a row plays that list as its queue.

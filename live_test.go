@@ -93,6 +93,24 @@ func TestLiveYouTubeMusic(t *testing.T) {
 	song := rowToSong(*songRow)
 	t.Logf("song for lyrics: title=%q artists=%q album=%q dur=%d", song.Title, song.Artists, song.Album, song.Duration)
 
+	up, err := it.UpNext(ctx, songRow.VideoID, 10)
+	if err != nil {
+		t.Fatalf("UpNext: %v", err)
+	}
+	t.Logf("up next: %d songs", len(up))
+	if len(up) == 0 {
+		t.Fatal("UpNext returned no songs")
+	}
+	for i, r := range up {
+		if i >= 3 {
+			break
+		}
+		t.Logf("  %s | %s | %ds", r.Title, r.Artists, r.Duration)
+	}
+	if up[0].Duration == 0 {
+		t.Error("up next song has no duration")
+	}
+
 	ytLyr, err := it.YouTubeLyrics(ctx, song.VideoID)
 	if err != nil {
 		t.Logf("YouTubeLyrics err: %v", err)

@@ -29,6 +29,15 @@ func (a *app) playFromContext(ctxID string, index int) {
 	a.playList(songs, index)
 }
 
+// YouTube Music's radio fills the queue after the songs the user chose:
+// its first batch joins the queue when it arrives, and more as the queue
+// runs low, the way the real app keeps playing recommendations.
+const (
+	radioMax      = 100 // songs kept from one radio
+	radioBatch    = 25  // songs appended to the queue at a time
+	radioMinAhead = 5   // append another batch when fewer songs remain
+)
+
 // playList replaces the queue with songs and starts playing songs[index].
 func (a *app) playList(songs []Song, index int) {
 	if len(songs) == 0 {
@@ -45,6 +54,100 @@ func (a *app) playList(songs []Song, index int) {
 	a.queueIndex.Set(index)
 	a.current.Set(songs[index])
 	a.startCurrent()
+	// The radio follows the last song of the list, as on YouTube Music.
+	a.loadRadio(songs[len(songs)-1].VideoID)
+}
+
+// loadRadio asks YouTube Music for the "Up next" radio of seed: the mix the
+// real app plays after the song or the end of the list. A late answer for a
+// queue the user already replaced is dropped.
+func (a *app) loadRadio(seed string) {
+	gen := a.queueGen.Add(1)
+	a.radioMu.Lock()
+	a.radioPending = nil
+	a.radioMu.Unlock()
+	if seed == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		songs, err := a.svc.UpNext(ctx, seed, radioMax)
+		if err != nil || len(songs) == 0 {
+			return
+		}
+		a.post(func() { a.radioArrived(gen, songs) })
+	}()
+}
+
+// radioArrived puts the fetched radio behind the queue, unless the queue
+// was replaced while the radio was on its way.
+func (a *app) radioArrived(gen int64, songs []Song) {
+	if a.queueGen.Load() != gen {
+		return
+	}
+	a.radioMu.Lock()
+	a.radioPending = songs
+	a.radioMu.Unlock()
+	a.appendRadioBatch()
+}
+
+// appendRadioBatch moves the next songs of the radio into the queue,
+// skipping the ones already there.
+func (a *app) appendRadioBatch() {
+	a.radioMu.Lock()
+	pending := a.radioPending
+	if len(pending) == 0 {
+		a.radioMu.Unlock()
+		return
+	}
+	n := min(radioBatch, len(pending))
+	batch := append([]Song(nil), pending[:n]...)
+	a.radioPending = pending[n:]
+	a.radioMu.Unlock()
+	a.queue.Update(func(list []QueueItem) []QueueItem {
+		out := append([]QueueItem(nil), list...)
+		seen := make(map[string]bool, len(out))
+		for _, q := range out {
+			seen[q.Song.VideoID] = true
+		}
+		for _, sc := range batch {
+			if sc.VideoID == "" || seen[sc.VideoID] {
+				continue
+			}
+			seen[sc.VideoID] = true
+			sc.ContextID = ""
+			sc.Index = 0
+			sc.UID = sc.VideoID
+			out = append(out, QueueItem{ID: int(a.nextQueueID.Add(1)), Song: sc})
+		}
+		return out
+	})
+}
+
+// dropRadio forgets the radio songs still to append and voids any fetch in
+// flight, for when the queue they were meant for is gone.
+func (a *app) dropRadio() {
+	a.queueGen.Add(1)
+	a.radioMu.Lock()
+	a.radioPending = nil
+	a.radioMu.Unlock()
+}
+
+// ensureRadioAhead tops the queue up from the radio when few songs remain
+// after the one playing.
+func (a *app) ensureRadioAhead() {
+	a.radioMu.Lock()
+	more := len(a.radioPending) > 0
+	a.radioMu.Unlock()
+	if !more {
+		return
+	}
+	idx := a.queueIndex.Peek()
+	if idx < 0 || len(a.queue.Peek())-idx-1 >= radioMinAhead {
+		return
+	}
+	a.appendRadioBatch()
 }
 
 // playAt plays the queue entry at index.
@@ -56,6 +159,7 @@ func (a *app) playAt(index int) {
 	a.queueIndex.Set(index)
 	a.current.Set(q[index].Song)
 	a.startCurrent()
+	a.ensureRadioAhead()
 }
 
 // jumpToQueueItem plays the queue entry with id.
@@ -86,6 +190,7 @@ func (a *app) enqueue(s Song) {
 		a.queueIndex.Set(0)
 		a.current.Set(added)
 		a.startCurrent()
+		a.loadRadio(added.VideoID)
 	}
 }
 
@@ -109,6 +214,7 @@ func (a *app) removeQueueItem(id int) {
 	q := a.queue.Peek()
 	switch {
 	case len(q) == 0:
+		a.dropRadio()
 		a.stopPlayback()
 		a.queueIndex.Set(-1)
 		a.current.Set(Song{})
@@ -125,6 +231,7 @@ func (a *app) removeQueueItem(id int) {
 }
 
 func (a *app) clearQueue() {
+	a.dropRadio()
 	a.stopPlayback()
 	a.queue.Set(nil)
 	a.queueIndex.Set(-1)

@@ -348,6 +348,25 @@ func (it *InnerTube) Browse(ctx context.Context, id, params string) (BrowsePage,
 	return parseBrowseResponse(resp)
 }
 
+// UpNext fetches YouTube Music's own "Up next" queue for a song: the radio
+// mix the real app plays after it (playlist RDAMVM<videoId>). It returns up
+// to limit recommended songs, without the seed song itself.
+func (it *InnerTube) UpNext(ctx context.Context, videoID string, limit int) ([]Song, error) {
+	if videoID == "" {
+		return nil, nil
+	}
+	it.ensureVisitor(ctx)
+	resp, err := it.webRemixPost(ctx, "music/get_queue", map[string]any{
+		"playlistId":  "RDAMVM" + videoID,
+		"videoId":     videoID,
+		"isAudioOnly": true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseQueueSongs(resp, videoID, limit), nil
+}
+
 // Stream resolves a playable audio stream for videoID, trying the clients
 // that return direct format URLs without a PO token.
 func (it *InnerTube) Stream(ctx context.Context, videoID string) (StreamInfo, error) {
@@ -1249,6 +1268,42 @@ func parseLibraryRows(resp map[string]any) []RowItem {
 		}
 	}
 	return rows
+}
+
+// parseQueueSongs reads the songs of a music/get_queue response: each
+// queueData holds one playlistPanelVideoRenderer of the radio mix. The seed
+// song and repeats are skipped; limit caps how many are kept.
+func parseQueueSongs(resp map[string]any, seed string, limit int) []Song {
+	seen := map[string]bool{seed: true}
+	var songs []Song
+	for _, q := range asSlice(resp["queueDatas"]) {
+		content := asMap(asMap(q)["content"])
+		r := asMap(content["playlistPanelVideoRenderer"])
+		videoID := asString(r["videoId"])
+		if videoID == "" || seen[videoID] {
+			continue
+		}
+		seen[videoID] = true
+		artists := strings.TrimSpace(textOf(r["shortBylineText"]))
+		if artists == "" {
+			artists = strings.TrimSpace(textOf(r["longBylineText"]))
+			if i := strings.Index(artists, " • "); i >= 0 {
+				artists = artists[:i]
+			}
+		}
+		songs = append(songs, Song{
+			VideoID:   videoID,
+			Title:     strings.TrimSpace(textOf(r["title"])),
+			Artists:   artists,
+			Duration:  parseDuration(textOf(r["lengthText"])),
+			Thumbnail: songThumb(videoID),
+			UID:       videoID,
+		})
+		if limit > 0 && len(songs) >= limit {
+			break
+		}
+	}
+	return songs
 }
 
 // appendUniqueShelves adds shelves whose title is not there yet.
